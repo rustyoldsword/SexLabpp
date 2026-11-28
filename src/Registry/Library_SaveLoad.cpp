@@ -10,6 +10,7 @@ namespace Registry
     {
         std::string type;
         std::string path;
+        std::optional<std::vector<std::string>> areas;
     };
 
     struct CumFxConfigSource
@@ -18,6 +19,20 @@ namespace Registry
         std::optional<std::vector<std::string>> races;
         std::optional<std::vector<CumFxTextureSource>> textures;
     };
+
+    // Areas for a list of area names, empty if the list is empty or names an unknown area
+    static REX::EnumSet<Library::FxArea> ParseFxAreas(const std::vector<std::string>& a_names)
+    {
+        REX::EnumSet<Library::FxArea> areas{};
+        for (const auto& name : a_names) {
+            const auto area = magic_enum::enum_cast<Library::FxArea>(name, magic_enum::case_insensitive);
+            if (!area) {
+                return {};
+            }
+            areas.set(*area);
+        }
+        return areas;
+    }
 
     void Library::Initialize() noexcept
     {
@@ -352,6 +367,19 @@ namespace Registry
         } catch (const std::exception& e) {
             logger::error("InitializeVoice: Error while loading cached voices: {}", e.what());
         }
+        if (!Util::SafeYaml::Exists(VOICE_SETTINGS_CHOSEN_PATH))
+            return;
+        try {
+            const auto root = Util::SafeYaml::Load(VOICE_SETTINGS_CHOSEN_PATH);
+            for (auto&& it : root) {
+                const auto id = Util::FormFromString(it.as<std::string>());
+                if (id != 0 && savedVoices.contains(id))
+                    chosenVoices.insert(id);
+            }
+            logger::info("Loaded {} chosen voices", chosenVoices.size());
+        } catch (const std::exception& e) {
+            logger::error("InitializeVoice: Error while loading chosen voices: {}", e.what());
+        }
     }
 
     void Library::InitializeCumFx() noexcept
@@ -420,7 +448,16 @@ namespace Registry
                         valid = false;
                         break;
                     }
-                    config.profiles[static_cast<size_t>(*type)].push_back({ RE::BSFixedString{ normalizedPath.generic_string() }, layerCount });
+                    auto areas = DefaultFxAreas(*type);
+                    if (texture.areas) {
+                        areas = ParseFxAreas(*texture.areas);
+                        if (!areas) {
+                            logger::error("CumFx config {} has invalid areas for {}", filename, texture.path);
+                            valid = false;
+                            break;
+                        }
+                    }
+                    config.profiles[static_cast<size_t>(*type)].push_back({ RE::BSFixedString{ normalizedPath.generic_string() }, layerCount, areas });
                 }
                 if (valid) {
                     logger::info("Loaded CumFx config: {}", filename);
@@ -545,6 +582,16 @@ namespace Registry
             cache[str] = voice->GetId().data();
         }
         Util::SafeYaml::Save(VOICE_SETTINGS_CACHES_PATH, cache);
+
+        YAML::Node chosen{ YAML::NodeType::Sequence };
+        for (auto&& id : chosenVoices) {
+            const auto form = savedVoices.contains(id) ? RE::TESForm::LookupByID<RE::Actor>(id) : nullptr;
+            const auto base = form ? form->GetActorBase() : nullptr;
+            if (!form || (base && !base->IsUnique()))
+                continue;
+            chosen.push_back(Util::FormToString(form));
+        }
+        Util::SafeYaml::Save(VOICE_SETTINGS_CHOSEN_PATH, chosen);
         logger::info("Saved voices");
     }
 

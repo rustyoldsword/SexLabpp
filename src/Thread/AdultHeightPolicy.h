@@ -101,6 +101,22 @@ namespace Thread::AdultHeight
         return std::nullopt;
     }
 
+    // The profile mask of a scene, bits in DecodeProfile order. a_hasTag(tag) says whether the scene carries a tag.
+    // "loli" is the legacy name of the Petite female tag (Billyy's packs carry both). "shota" is not a profile tag:
+    // Anubs' petite male scenes carry it next to their smf / msmf / smsmf / smff tag, and counting it as Petite gave
+    // those scenes two profile bits, so DecodeProfile refused every petite male scene (2.19.9).
+    template <class HasTag>
+    unsigned SceneProfileMask(HasTag&& a_hasTag)
+    {
+        unsigned mask = 0;
+        if (a_hasTag("Petite") || a_hasTag("loli")) mask |= 1u << 0;
+        if (a_hasTag("smf")) mask |= 1u << 1;
+        if (a_hasTag("msmf")) mask |= 1u << 2;
+        if (a_hasTag("smsmf")) mask |= 1u << 3;
+        if (a_hasTag("smff")) mask |= 1u << 4;
+        return mask;
+    }
+
     inline std::optional<std::vector<bool>> ResolveRoles(std::span<const Role> a_roles, unsigned a_mask, float a_threshold)
     {
         const auto profile = DecodeProfile(a_mask);

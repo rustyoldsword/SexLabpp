@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <shared_mutex>
 
 #include "Define/Animation.h"
@@ -19,6 +20,8 @@ namespace Registry
         static constexpr const char* VOICE_PATH_PITCH{ CONFIGPATH("Voices\\Pitch") };
         static constexpr const char* VOICE_SETTING_PATH{ USER_CONFIGS("Voices.yaml") };
         static constexpr const char* VOICE_SETTINGS_CACHES_PATH{ USER_CONFIGS("Voices_NPC.yaml") };
+        // Actors of Voices_NPC.yaml whose voice was chosen in the MCM or by a mod (StoreVoice), not picked by SexLab.
+        static constexpr const char* VOICE_SETTINGS_CHOSEN_PATH{ USER_CONFIGS("Voices_NPC_Chosen.yaml") };
 
         static constexpr const char* EXPRESSION_PATH{ USER_CONFIGS("Expressions") };
         static constexpr const char* EXPRESSION_LEGACY_CONFIG{ "Data\\SKSE\\Plugins\\SexLab\\" };
@@ -37,10 +40,30 @@ namespace Registry
         };
         constexpr static auto NUM_FX_TYPES = magic_enum::enum_count<FxType>();
 
+        // Overlay areas a profile can be drawn on, named after their NiOverride nodes ("Body [ovl0]")
+        enum class FxArea : uint8_t
+        {
+            Face = 1 << 0,
+            Body = 1 << 1,
+            Hands = 1 << 2,
+            Feet = 1 << 3,
+        };
+
+        // Areas of a profile whose config does not list any
+        constexpr static REX::EnumSet<FxArea> DefaultFxAreas(FxType a_type)
+        {
+            REX::EnumSet<FxArea> areas{ FxArea::Body, FxArea::Hands, FxArea::Feet };
+            if (a_type == FxType::Oral) {
+                areas.set(FxArea::Face);
+            }
+            return areas;
+        }
+
         struct FxProfile
         {
             RE::BSFixedString path;
             uint8_t layerCount;
+            REX::EnumSet<FxArea> areas;
         };
 
         struct FxConfig
@@ -104,6 +127,7 @@ namespace Registry
       public:
         RE::BSFixedString PickRandomFxSet(RE::Actor* a_actor, FxType a_type) const;
         uint8_t GetFxCount(FxType a_type, RE::BSFixedString a_set) const;
+        REX::EnumSet<FxArea> GetFxAreas(RE::Actor* a_actor, FxType a_type, RE::BSFixedString a_set) const;
 
       public:
         _NODISCARD const FurnitureDetails* GetFurnitureDetails(const RE::TESObjectREFR* a_ref) const;
@@ -127,6 +151,7 @@ namespace Registry
         void InitializeVoiceCache() noexcept;
         void InitializeCumFx() noexcept;
         uint8_t InitializeCumFxType(const fs::path& a_typePath) const;
+        std::vector<const FxConfig*> GetFxConfigs(RE::Actor* a_actor, FxType a_type) const;
 
         void SaveScenes() const noexcept;
         void SaveExpressions() const noexcept;
@@ -142,6 +167,7 @@ namespace Registry
         std::map<RE::BSFixedString, Voice, FixedStringCompare> voices{};
         std::map<RE::FormID, VoicePitch> savedPitches{};   // VoiceType -> Pitch (or fixed Voice)
         std::map<RE::FormID, const Voice*> savedVoices{};  // NPC -> Voice
+        std::set<RE::FormID> chosenVoices{};               // NPCs of savedVoices whose voice was chosen, not picked
 
         mutable std::shared_mutex _mExpressions{};
         std::map<RE::BSFixedString, Expression, FixedStringCompare> expressions{};

@@ -186,12 +186,17 @@ namespace Registry
         if (const auto where = savedVoices.find(a_actor->GetFormID()); where != savedVoices.end()) {
             const auto* saved = where->second;
             const bool correctSex = !Settings::bPatchVoiceSexSync || saved->sex == RE::SEXES::kNone || saved->sex == sex;
-            if (correctSex && (!Settings::bPatchPetite || a_tags.MatchTags(saved->tags))) {
+            // A voice chosen in the MCM or by a mod is kept whatever its tags: the Petite filter only replaces a voice
+            // SexLab picked itself (one picked before the actor's height changed). Before this, a petite voice chosen
+            // for a normal-height player was dropped at the next scene and the player sync then set FemaleClassic.
+            const bool chosen = chosenVoices.contains(a_actor->GetFormID());
+            if (correctSex && (!Settings::bPatchPetite || chosen || a_tags.MatchTags(saved->tags))) {
                 return saved;
             }
             if (!correctSex) {
                 logger::info("Native voice sex sync: discarded incompatible cached voice for actor {:X}.", a_actor->GetFormID());
                 savedVoices.erase(where);
+                chosenVoices.erase(a_actor->GetFormID());
             }
         }
         const RaceKey actRace{ a_actor };
@@ -319,8 +324,10 @@ namespace Registry
         std::unique_lock lock{ _mVoice };
         if (v) {
             savedVoices.insert_or_assign(a_key, v);
+            chosenVoices.insert(a_key);
         } else {
             savedVoices.erase(a_key);
+            chosenVoices.erase(a_key);
         }
     }
 
@@ -328,6 +335,7 @@ namespace Registry
     {
         std::unique_lock lock{ _mVoice };
         savedVoices.erase(a_key);
+        chosenVoices.erase(a_key);
     }
 
     RE::TESSound* Library::PickSound(RE::BSFixedString a_voice, LegacyVoice a_legacysetting) const
@@ -541,7 +549,7 @@ namespace Registry
     }
 
 
-    RE::BSFixedString Library::PickRandomFxSet(RE::Actor* a_actor, FxType a_type) const
+    std::vector<const Library::FxConfig*> Library::GetFxConfigs(RE::Actor* a_actor, FxType a_type) const
     {
         const auto typeIdx = static_cast<size_t>(a_type);
         const auto actorRace = a_actor->GetRace();
@@ -569,11 +577,17 @@ namespace Registry
             }
             candidates.push_back(&config);
         }
+        return candidates;
+    }
+
+    RE::BSFixedString Library::PickRandomFxSet(RE::Actor* a_actor, FxType a_type) const
+    {
+        const auto candidates = GetFxConfigs(a_actor, a_type);
         if (candidates.empty()) {
             return "";
         }
         const auto config = candidates[Random::draw<size_t>(0, candidates.size() - 1)];
-        const auto& profiles = config->profiles[typeIdx];
+        const auto& profiles = config->profiles[static_cast<size_t>(a_type)];
         return profiles[Random::draw<size_t>(0, profiles.size() - 1)].path;
     }
 
@@ -589,6 +603,28 @@ namespace Registry
         }
         logger::error("FX set {} not found", a_set.c_str());
         return 0;
+    }
+
+    REX::EnumSet<Library::FxArea> Library::GetFxAreas(RE::Actor* a_actor, FxType a_type, RE::BSFixedString a_set) const
+    {
+        const auto typeIdx = static_cast<size_t>(a_type);
+        const auto find = [&](const FxConfig& a_config) -> const FxProfile* {
+            const auto& profiles = a_config.profiles[typeIdx];
+            const auto profile = std::ranges::find(profiles, a_set, &FxProfile::path);
+            return profile != profiles.end() ? &*profile : nullptr;
+        };
+        // Several configs may list the same folder with different areas, the ones the set was picked from go first
+        for (const auto config : GetFxConfigs(a_actor, a_type)) {
+            if (const auto profile = find(*config)) {
+                return profile->areas;
+            }
+        }
+        for (const auto& config : fxList) {
+            if (const auto profile = find(config)) {
+                return profile->areas;
+            }
+        }
+        return DefaultFxAreas(a_type);
     }
 
     const FurnitureDetails* Library::GetFurnitureDetails(const RE::TESObjectREFR* a_ref) const

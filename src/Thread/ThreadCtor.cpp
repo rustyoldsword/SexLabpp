@@ -11,11 +11,9 @@
 
 namespace
 {
-    constexpr std::string_view PETITE_ADULT_TAG{ "~Petite,~loli,~shota" };
-    constexpr std::string_view PETITE_MALE_SMF_TAG{ "smf" };
-    constexpr std::string_view PETITE_MALE_MSMF_TAG{ "msmf" };
-    constexpr std::string_view PETITE_MALE_SMSMF_TAG{ "smsmf" };
-    constexpr std::string_view PETITE_MALE_SMFF_TAG{ "smff" };
+    // Voices only: petite voices are tagged Petite, loli (female) or shota (male). Scene profiles use
+    // AdultHeight::SceneProfileMask, where shota is not a profile tag.
+    constexpr std::string_view PETITE_ADULT_VOICE_TAG{ "~Petite,~loli,~shota" };
 
     bool IsShortAdultActor(RE::Actor* a_actor)
     {
@@ -30,12 +28,7 @@ namespace
 
     unsigned GetSceneProfileMask(const Registry::Scene* a_scene)
     {
-        const std::array tags{ PETITE_ADULT_TAG, PETITE_MALE_SMF_TAG, PETITE_MALE_MSMF_TAG, PETITE_MALE_SMSMF_TAG, PETITE_MALE_SMFF_TAG };
-        unsigned mask = 0;
-        for (unsigned i = 0; i < tags.size(); ++i) {
-            if (HasSceneTag(a_scene, tags[i])) mask |= 1u << i;
-        }
-        return mask;
+        return Thread::AdultHeight::SceneProfileMask([a_scene](std::string_view a_tag) { return HasSceneTag(a_scene, a_tag); });
     }
 
     std::optional<std::vector<Thread::AdultHeight::Role>> GetSceneRoleData(const Registry::Scene* a_scene)
@@ -254,7 +247,7 @@ namespace Thread
     {
         const auto library = Registry::Library::GetSingleton();
         if (Settings::bPatchPetite) {
-            voice = library->GetVoice(actor, Registry::TagDetails{ IsShortAdultActor(actor) ? PETITE_ADULT_TAG : "-Petite,-loli,-shota"sv });
+            voice = library->GetVoice(actor, Registry::TagDetails{ IsShortAdultActor(actor) ? PETITE_ADULT_VOICE_TAG :"-Petite,-loli,-shota"sv });
             if (!voice) {
                 logger::warn("No {} voice found for actor {:X}.", IsShortAdultActor(actor) ? "Petite" : "normal", actor->GetFormID());
             }
