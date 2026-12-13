@@ -363,6 +363,7 @@ namespace Registry
                 }
                 const auto& v = voice->second;
                 savedVoices.insert_or_assign(id, &v);
+                voiceKeys.insert_or_assign(id, npcIdStr);
             }
         } catch (const std::exception& e) {
             logger::error("InitializeVoice: Error while loading cached voices: {}", e.what());
@@ -372,9 +373,15 @@ namespace Registry
         try {
             const auto root = Util::SafeYaml::Load(VOICE_SETTINGS_CHOSEN_PATH);
             for (auto&& it : root) {
-                const auto id = Util::FormFromString(it.as<std::string>());
-                if (id != 0 && savedVoices.contains(id))
+                const auto key = it.as<std::string>();
+                const auto id = Util::FormFromString(key);
+                if (id == 0) {
+                    unresolvedChosen.push_back(key);  // plugin not loaded this session: kept for the next one
+                } else if (savedVoices.contains(id)) {
                     chosenVoices.insert(id);
+                    voiceKeys.insert_or_assign(id, key);
+                }
+                // a loaded NPC without a cached voice (its voice pack was removed) is no longer chosen
             }
             logger::info("Loaded {} chosen voices", chosenVoices.size());
         } catch (const std::exception& e) {
@@ -438,7 +445,8 @@ namespace Registry
                     }
                     const auto profilePath = fs::path{ CUM_FX_PATH } / normalizedPath;
                     if (!fs::exists(profilePath) || !fs::is_directory(profilePath)) {
-                        logger::error("CumFx config {} profile path does not exist: {}", filename, profilePath.string());
+                        // an optional texture pack that is not installed (UBE.json ships without its textures): not an error
+                        logger::info("CumFx config {} skipped: its textures {} are not installed.", filename, profilePath.string());
                         valid = false;
                         break;
                     }
@@ -449,7 +457,7 @@ namespace Registry
                         break;
                     }
                     auto areas = DefaultFxAreas(*type);
-                    if (texture.areas) {
+                    if (texture.areas && !texture.areas->empty()) {  // "areas: []" means the defaults, as no list does
                         areas = ParseFxAreas(*texture.areas);
                         if (!areas) {
                             logger::error("CumFx config {} has invalid areas for {}", filename, texture.path);
@@ -559,8 +567,8 @@ namespace Registry
 
     void Library::SaveVoices() const noexcept
     {
-        // the save worker reads what game and Papyrus threads change
-        std::shared_lock lock{ _mVoice };
+        // the save worker reads what game and Papyrus threads change, and updates voiceKeys / clearedVoices
+        std::unique_lock lock{ _mVoice };
         const auto getSavefile = [](auto path) -> YAML::Node { return Util::SafeYaml::Load(path); };
         auto settings = getSavefile(VOICE_SETTING_PATH);
         for (auto&& [name, voice] : voices) {
@@ -569,27 +577,55 @@ namespace Registry
         }
         Util::SafeYaml::Save(VOICE_SETTING_PATH, settings);
 
+        const auto keyOf = [&](RE::FormID a_id, RE::Actor* a_form) -> std::string {
+            if (a_form) {
+                return voiceKeys[a_id] = Util::FormToString(a_form);
+            }
+            const auto where = voiceKeys.find(a_id);
+            return where == voiceKeys.end() ? std::string{} : where->second;
+        };
         auto cache = getSavefile(VOICE_SETTINGS_CACHES_PATH);
+        for (const auto id : clearedVoices) {
+            if (!cache.IsMap())
+                break;
+            // the spelling the file was read with, and the one we write (a hand-edited file may differ)
+            if (const auto read = voiceKeys.find(id); read != voiceKeys.end())
+                cache.remove(read->second);
+            if (const auto key = keyOf(id, RE::TESForm::LookupByID<RE::Actor>(id)); !key.empty())
+                cache.remove(key);
+        }
+        clearedVoices.clear();
         for (auto&& [id, voice] : savedVoices) {
             auto form = RE::TESForm::LookupByID<RE::Actor>(id);
             if (!form)
-                continue;
+                continue;  // not loaded now: its entry stays in the merged file as it was
             if (auto base = form->GetActorBase()) {
                 if (!base->IsUnique())
                     continue;
             }
-            auto str = Util::FormToString(form);
-            cache[str] = voice->GetId().data();
+            const auto read = voiceKeys.find(id);
+            const auto oldKey = read == voiceKeys.end() ? std::string{} : read->second;
+            const auto key = keyOf(id, form);
+            if (!oldKey.empty() && oldKey != key && cache.IsMap())
+                cache.remove(oldKey);  // one entry per NPC, under the spelling we write
+            cache[key] = voice->GetId().data();
         }
         Util::SafeYaml::Save(VOICE_SETTINGS_CACHES_PATH, cache);
 
         YAML::Node chosen{ YAML::NodeType::Sequence };
         for (auto&& id : chosenVoices) {
-            const auto form = savedVoices.contains(id) ? RE::TESForm::LookupByID<RE::Actor>(id) : nullptr;
-            const auto base = form ? form->GetActorBase() : nullptr;
-            if (!form || (base && !base->IsUnique()))
+            if (!savedVoices.contains(id))
                 continue;
-            chosen.push_back(Util::FormToString(form));
+            const auto form = RE::TESForm::LookupByID<RE::Actor>(id);
+            const auto base = form ? form->GetActorBase() : nullptr;
+            if (base && !base->IsUnique())
+                continue;
+            // an NPC that is not loaded now keeps its mark under the key it was read with
+            if (const auto key = keyOf(id, form); !key.empty())
+                chosen.push_back(key);
+        }
+        for (const auto& key : unresolvedChosen) {
+            chosen.push_back(key);
         }
         Util::SafeYaml::Save(VOICE_SETTINGS_CHOSEN_PATH, chosen);
         logger::info("Saved voices");

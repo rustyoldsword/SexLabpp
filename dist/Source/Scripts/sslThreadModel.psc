@@ -1253,6 +1253,8 @@ State Animating
 		EndIf
 		If (_SFXTimer > 0)
 			_SFXTimer -= ANIMATING_UPDATE_INTERVAL
+		ElseIf (PultMuteSFX)	; Dwemer: pult - Mute SFX on the pult
+			_SFXTimer = Config.SFXDelay
 		Else
 			bool[] interFlags = GetInteractionFlagsImpl(None, None)
 			bool penetration = interFlags[pVaginal] || interFlags[aVaginal] || interFlags[pAnal] || interFlags[aAnal]
@@ -1963,6 +1965,14 @@ EndFunction
 Function InitSceneHUDImpl() native
 Function DestroySceneHUDImpl() native
 Function SetFocusSceneHUDImpl(bool abFocused) native
+; Dwemer: pult - a pult hotkey (0 Browse, 1 Freeze, 2 SpeedUp, 3 SpeedDown, 4 Climax); Mute SFX flag set by the pult
+Function PultHotkeyImpl(int aiAction) native
+Function PultThreadEnded() native
+bool Property PultMuteSFX Auto Hidden
+; Dwemer: pult - a player scene driven by the pult (overridden in sslThreadController); the model itself has no pult
+bool Function IsPultScene()
+	return false
+EndFunction
 
 Function UpdateMenuTimerDisplay(float afDuration, float afTime) native
 Function OnStageChangedUpdateHUD() native
@@ -2111,6 +2121,8 @@ Function Initialize()
 	_nextSceneResetAt = 0.0
 	_queuedSceneReset = ""
 	EnjoymentPaused = false
+	PultMuteSFX = false	; Dwemer: pult
+	PultThreadEnded()	; Dwemer: pult - the scene is over: Freeze, Mute, history and target go with it (a quick reset keeps them)
 	; Enter thread selection pool
 	DestroyInstance()
 	GoToState(STATE_IDLE)
@@ -2354,7 +2366,7 @@ Function ProcessEnjGameArg(String arg, Actor akPartner, bool abAdjustTarget)
 	If (arg == "Magicka")
 		GameHoldback(akTarget)
 	ElseIf (arg == "Stamina")
-		If ((Config.GameRequiredOnHighEnj) && (GetEnjoyment(PlayerRef) > 80))
+		If ((Config.GameRequiredOnHighEnj) && (GetEnjoyment(PlayerRef) > 80) && !IsPultScene())	; Dwemer: pult - no game to start there
 			ActorAlias[GetPositionIdx(PlayerRef)].InitRaiseEnjAttempt()
 		Else
 			GameRaiseEnjoyment(akTarget)

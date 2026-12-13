@@ -374,10 +374,14 @@ namespace Thread::PostSceneGuard
 		if (a_drawBlocked && !InScene(player)) {
 			blockedOutside += a_delta;
 			if (blockedOutside >= kBlockOutsideLimit) {
-				Hooks::SetWeaponDrawBlocked(false);
-				logger::warn("Stance guard: weapon draw was still blocked {:.1f}s after the player left every scene; unblocked.", blockedOutside);
+				if (::Settings::bPatchStanceGuard) {
+					Hooks::SetWeaponDrawBlocked(false);
+					logger::warn("Stance guard: weapon draw was still blocked {:.1f}s after the player left every scene; unblocked.", blockedOutside);
+					a_drawBlocked = false;
+				} else {  // switch off: the guard only reports (README)
+					logger::warn("Stance guard (off): weapon draw still blocked {:.1f}s after the player left every scene.", blockedOutside);
+				}
 				blockedOutside = 0.0f;
-				a_drawBlocked = false;
 			}
 		} else {
 			blockedOutside = 0.0f;

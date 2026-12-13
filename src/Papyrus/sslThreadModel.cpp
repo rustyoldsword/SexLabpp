@@ -10,6 +10,7 @@
 #include "Thread/Collision/CollisionHandler.h"
 #include "Thread/Interaction/Interaction.h"
 #include "Thread/Thread.h"
+#include "Thread/Interface/SceneHUD.h"  // Dwemer: pult
 #include "UserData/StripData.h"
 #include "Util/Script.h"
 #include "Util/StringUtil.h"
@@ -720,6 +721,18 @@ namespace Papyrus::ThreadModel
     {
         GET_INSTANCE();
         return instance->SetFocusSceneHUDImpl(a_focused);
+    }
+
+    // Dwemer: pult
+    void PultThreadEnded(QUESTARGS)
+    {
+        Thread::Interface::SceneHUD::GetSingleton().OnThreadEnded(a_qst);
+    }
+
+    void PultHotkeyImpl(QUESTARGS, int a_action)
+    {
+        if (auto* sceneHUD = Thread::Interface::SceneHUD::GetSingleton().GetForThread(a_qst))
+            sceneHUD->OnPultHotkey(a_action);
     }
 
     void UpdateMenuTimerDisplay(QUESTARGS, float a_duration, float a_time)

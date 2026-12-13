@@ -163,6 +163,10 @@ bool Function CanFillPosition(String asID, int n, Actor akActor) native global
 ; Male = 0x1 | Female = 0x2 | Futa = 0x4 | CrtMale = 0x8 | CrtFemale = 0x10
 int Function GetPositionSex(String asID, int n) native global
 int[] Function GetPositionSexA(String asID) native global
+; The height each position is animated for, akPositions in scene position order (as GetPositions of the thread).
+; 0 = the actor's own height (a short actor in a short role is played as she is). For OStim Anchor Align.
+; Empty when the actors play no human scene at real heights (OStim Anchor Align mode only).
+float[] Function GetPositionHeights(String asID, Actor[] akPositions) native global
 bool Function GetIsMalePosition(String asID, int n) global
   return Math.LogicalAnd(GetPositionSex(asID, n), 0x1)
 EndFunction

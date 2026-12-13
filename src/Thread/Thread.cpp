@@ -41,6 +41,8 @@ namespace Thread
 
     void Instance::DestroyInstance(RE::TESQuest* a_linkedQst, bool a_preservePreparedActors)
     {
+        // Papyrus VM thread: the scene UI must not be drawing this Instance while it is freed (lock order: UI first)
+        const auto uiLock = Interface::SceneHUD::GetSingleton().LockUI();
         {
             std::unique_lock lock{ _mInstances };
             std::erase_if(instances, [&](const auto& instance) {
@@ -69,6 +71,8 @@ namespace Thread
         if (!a_preservePreparedActors) {
             RestorePreparedActors(a_linkedQst);
         }
+        // Dwemer: pult - the pult state is forgotten by sslThreadModel.Initialize (PultThreadEnded), not here: a quick
+        // reset or ChangeActors also destroys the instance but keeps the thread, its Mute and its speed
     }
 
     Instance* Instance::GetInstance(RE::TESQuest* a_linkedQst)
@@ -166,7 +170,7 @@ namespace Thread
         baseCoordinates = center.offset.offset.ApplyReturn(center.GetRef());
         activeScene->furnitureOffset.Apply(baseCoordinates);
         activeAssignment = assignments.begin();
-        if (petiteProfilesEnabled && HasOnlyHumanActors()) {
+        if (UsesHeightRules() && HasOnlyHumanActors()) {
             for (size_t i = 0; i < activeAssignment->size(); ++i) {
                 auto* actor = activeAssignment->at(i);
                 const auto p = std::ranges::find_if(positions, [actor](const auto& it) { return it.data.GetActor() == actor; });

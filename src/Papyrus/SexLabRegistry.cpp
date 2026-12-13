@@ -1,6 +1,7 @@
 #include "SexLabRegistry.h"
 
 #include "Registry/Library.h"
+#include "Thread/Thread.h"
 #include "Util/StringUtil.h"
 
 namespace Papyrus::SexLabRegistry
@@ -534,6 +535,12 @@ namespace Papyrus::SexLabRegistry
         STAGE({});
         POSITION({});
         return stage->positions[n].tags;
+    }
+
+    std::vector<float> GetPositionHeights(STATICARGS, RE::BSFixedString a_id, std::vector<RE::Actor*> a_positions)
+    {
+        SCENE({});
+        return Thread::Instance::GetPositionHeights(scene, a_positions);
     }
 
     std::vector<RE::BSFixedString> GetCommonTags(STATICARGS, std::vector<RE::BSFixedString> a_ids)

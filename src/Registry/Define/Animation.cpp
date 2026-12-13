@@ -8,7 +8,8 @@
 
 namespace Registry
 {
-    AnimPackage::AnimPackage(const fs::path a_file)
+    AnimPackage::AnimPackage(const fs::path a_file) :
+        file(a_file.filename().string())  // Dwemer: pult - plugin: search in the scene library
     {
         std::ifstream stream(a_file, std::ios::binary);
         stream.unsetf(std::ios::skipws);

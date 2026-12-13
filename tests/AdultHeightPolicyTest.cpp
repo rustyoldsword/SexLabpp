@@ -73,6 +73,63 @@ int main()
     const std::vector<bool> actorShort{ true, false };
     Expect("the short man takes the male role", sceneRoles && MatchesAssignment(actorShort, *sceneRoles));
 
+    // OStim Anchor Align mode (2026-12-04): human scenes play at real heights, so only scenes animated for equal
+    // heights may be used, by any height mix. Scenes animated for a height difference would be "corrected" by OAA.
+    const std::vector<float> unit{ 1.0f, 1.0f };
+    Expect("oaa_accepts_untagged_normal_roles", AcceptsAtRealHeight(MaskOf({ "Vaginal", "MF" }), { false, false }, unit));
+    Expect("oaa_rejects_petite_tag", !AcceptsAtRealHeight(MaskOf({ "Petite", "Vaginal" }), { false, false }, unit));
+    Expect("oaa_rejects_loli_tag", !AcceptsAtRealHeight(MaskOf({ "loli" }), { false, false }, unit));
+    for (const auto tag : { "smf", "msmf", "smsmf", "smff" }) {
+        const std::string name = std::string{ "oaa_rejects_petite_male_tag_" } + tag;
+        Expect(name.c_str(), !AcceptsAtRealHeight(MaskOf({ "shota", tag }), { false, false }, unit));
+    }
+    Expect("oaa_rejects_petite_role_metadata", !AcceptsAtRealHeight(MaskOf({ "Vaginal" }), { true, false }, unit));
+    Expect("oaa_accepts_shota_alone_untagged", AcceptsAtRealHeight(MaskOf({ "shota" }), { false, false }, unit));
+    Expect("oaa_rejects_empty_roles", !AcceptsAtRealHeight(0, {}, {}));
+    // a role animated for another height (big guy 1.15, 0.9) is a height-difference scene too: OAA reads it as 1.0
+    Expect("oaa_rejects_big_role_scale", !AcceptsAtRealHeight(0, { false, false }, { 1.15f, 1.0f }));
+    Expect("oaa_rejects_0_9_role_scale", !AcceptsAtRealHeight(0, { false, false }, { 1.0f, 0.9f }));
+    Expect("oaa_accepts_near_unit_role_scale", AcceptsAtRealHeight(0, { false, false }, { 1.03f, 0.98f }));
+    Expect("oaa_rejects_role_scale_count_mismatch", !AcceptsAtRealHeight(0, { false, false }, { 1.0f }));
+    // creature scenes keep the old path: the Petite tag still decodes as before
+    Expect("oaa_creature_scene_unchanged", DecodesTo(MaskOf({ "Petite" }), Profile::PetiteFemale));
+
+    // Step 2 (2026-12-04): an OAA that reads the position heights from P++ takes untagged scenes with any role
+    // scale (it uses the scale as the height the role was animated for)
+    Expect("oaa_heights_accepts_big_role_scale", AcceptsWithRoleScales(0, { false, false }, { 1.15f, 1.0f }));
+    Expect("oaa_heights_accepts_unit_roles", AcceptsWithRoleScales(MaskOf({ "Vaginal" }), { false, false }, unit));
+    Expect("oaa_heights_rejects_petite_tag", !AcceptsWithRoleScales(MaskOf({ "Petite" }), { false, false }, unit));
+    Expect("oaa_heights_rejects_short_role", !AcceptsWithRoleScales(0, { true, false }, unit));
+    Expect("oaa_heights_rejects_nonsense_scale", !AcceptsWithRoleScales(0, { false, false }, { 0.1f, 1.0f }));
+    Expect("oaa_heights_rejects_nan_scale", !AcceptsWithRoleScales(0, { false, false }, { std::nanf(""), 1.0f }));
+    Expect("oaa_heights_rejects_empty", !AcceptsWithRoleScales(0, {}, {}));
+    Expect("oaa_heights_rejects_count_mismatch", !AcceptsWithRoleScales(0, { false, false }, { 1.0f }));
+
+    // The height each position is animated for, as handed to OAA: the role scale, or 0 = the actor's own height
+    // for a short actor in a short role without a scale of its own (P++ keeps such an actor as she is)
+    {
+        const auto h = AnimatedHeights({ true, false }, { 1.0f, 1.0f }, { true, false });
+        Expect("heights_short_role_short_actor_own_height", h.size() == 2 && h[0] == ownHeight && h[1] == 1.0f);
+    }
+    {
+        const auto h = AnimatedHeights({ true, false }, { 0.85f, 1.0f }, { true, false });
+        Expect("heights_short_role_with_scale_uses_scale", h.size() == 2 && h[0] == 0.85f && h[1] == 1.0f);
+    }
+    {
+        const auto h = AnimatedHeights({ false, false }, { 1.15f, 1.0f }, { false, true });
+        Expect("heights_normal_roles_use_role_scale", h.size() == 2 && h[0] == 1.15f && h[1] == 1.0f);
+    }
+    {
+        // all short women in an ordinary scene: the roles are animated for 1.0, OAA aligns both
+        const auto h = AnimatedHeights({ false, false }, { 1.0f, 1.0f }, { true, true });
+        Expect("heights_short_group_normal_scene_unit", h.size() == 2 && h[0] == 1.0f && h[1] == 1.0f);
+    }
+    {
+        const auto h = AnimatedHeights({ false }, { std::nanf("") }, { false });
+        Expect("heights_nonsense_scale_is_unit", h.size() == 1 && h[0] == 1.0f);
+    }
+    Expect("heights_count_mismatch_empty", AnimatedHeights({ true, false }, { 1.0f }, { true, false }).empty());
+
     std::printf("%s: %d failure(s)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

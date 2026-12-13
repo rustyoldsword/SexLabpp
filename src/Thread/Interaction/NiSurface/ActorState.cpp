@@ -200,7 +200,27 @@ namespace Thread::Interaction::NiSurface
           const auto bounds = ObjectBound::MakeBoundingBox(head);
           return bounds ? *bounds : ObjectBound{};
       }()),
-      mouthOpening(a_state.geometry.GetMouthOpening()),
+      mouthOpening([&]() -> std::optional<OpeningShape> {
+          if (auto opening = a_state.geometry.GetMouthOpening()) {
+              return opening;
+          }
+          // Dwemer: no FaceGen "Mouth" surface (custom races, creatures with a head): estimate the mouth from the head
+          // bounds, as before upstream PR #79, so oral, licking and kissing are still detected
+          const auto* head = a_state.geometry.head.get();
+          if (!head || !headBounds.IsValid()) {
+              return std::nullopt;
+          }
+          const auto& rotate = head->world.rotate;
+          const auto forward = rotate.GetVectorY(), up = rotate.GetVectorZ(), right = rotate.GetVectorX();
+          OpeningShape estimate;
+          estimate.deep = up * (headBounds.boundMin.z * 0.17f) + head->world.translate;
+          estimate.center = forward * (headBounds.boundMax.y * 0.88f) + estimate.deep;
+          estimate.axis = -forward;  // into the mouth, towards the throat
+          estimate.right = right;
+          estimate.up = up;
+          estimate.radius = std::max(headBounds.boundMax.x * 0.25f, 1.0f);
+          return estimate;
+      }()),
       vaginalOpening(a_state.geometry.GetVaginalOpening()),
       analOpening(a_state.geometry.GetAnalOpening())
     {

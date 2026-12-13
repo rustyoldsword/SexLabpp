@@ -86,6 +86,8 @@ namespace Papyrus::SexLabRegistry
 
     int32_t GetPositionSex(STATICARGS, RE::BSFixedString a_id, int n);
     std::vector<int32_t> GetPositionSexA(STATICARGS, RE::BSFixedString a_id);
+    // For OStim Anchor Align: the height each position is animated for, akPositions in scene position order
+    std::vector<float> GetPositionHeights(STATICARGS, RE::BSFixedString a_id, std::vector<RE::Actor*> a_positions);
     int32_t GetRaceIDPosition(STATICARGS, RE::BSFixedString a_id, int n);
     std::vector<int32_t> GetRaceIDPositionA(STATICARGS, RE::BSFixedString a_id);
     RE::BSFixedString GetRaceKeyPosition(STATICARGS, RE::BSFixedString a_id, int n);
@@ -189,6 +191,7 @@ namespace Papyrus::SexLabRegistry
 
         REGISTERFUNC(GetPositionSex, "SexLabRegistry", true);
         REGISTERFUNC(GetPositionSexA, "SexLabRegistry", true);
+        REGISTERFUNC(GetPositionHeights, "SexLabRegistry", true);
         REGISTERFUNC(GetRaceIDPosition, "SexLabRegistry", true);
         REGISTERFUNC(GetRaceIDPositionA, "SexLabRegistry", true);
         REGISTERFUNC(GetRaceKeyPosition, "SexLabRegistry", true);

@@ -117,8 +117,8 @@ MCM_SETTING(fEnjMultSub, 0.8f)
 MCM_SETTING(fEnjMultDom, 1.2f)
 MCM_SETTING(fPainHugePPMult, 0.5f)
 
-MCM_SETTING(iGameRaiseEnjKey, 0x100)       // RMB
-MCM_SETTING(iGameHoldbackKey, 0x101)       // LMB
+MCM_SETTING(iGameRaiseEnjKey, 0x100)       // LMB (Papyrus mouse codes: 0x100 left, 0x101 right)
+MCM_SETTING(iGameHoldbackKey, 0x101)       // RMB
 
 MCM_SETTING(iEnjGameStaminaCost, 10)
 MCM_SETTING(iEnjGameMagickaCost, 10)
@@ -126,10 +126,20 @@ MCM_SETTING(iGameEnjAdjAmount, 1)
 MCM_SETTING(bGameRequiredOnHighEnj, false)
 MCM_SETTING(bGameSpamDelayPenalty, false)
 
-// RustyOldSword patches - feature switches (MCM page "RustyOldSword Patches"). false = the stock SexLab P+ code path.
+// Dwemer patches - feature switches (MCM page "Dwemer Patches"). false = the stock SexLab P+ code path.
 MCM_SETTING(bPatchPetite, true)
 MCM_SETTING(bPatchHeels, true)
 MCM_SETTING(bPatchClothing, true)
+// Dwemer: pult - always-on scene control pult; optional pult hotkeys (0 = unassigned)
+MCM_SETTING(bPatchScenePult, true)
+MCM_SETTING(fPultScale, 0.8f)              // size of the pult and the vials (0.5 - 1.5)
+MCM_SETTING(iPultBrowse, 0)
+MCM_SETTING(iPultFreeze, 0)
+MCM_SETTING(iPultSpeedUp, 0)
+MCM_SETTING(iPultSpeedDown, 0)
+MCM_SETTING(iPultClimax, 0)
+MCM_SETTING(iPultMenu, 0x1C)               // Enter: the stock SLP+ menu (tabs on the right); F4 only gives the mouse
+MCM_SETTING(bPultCollapsed, false)         // pult folded into one line, bottom left
 MCM_SETTING(bPatchDevices, true)
 MCM_SETTING(bPatchEnjoyment, true)
 MCM_SETTING(bPatchTNGGender, true)

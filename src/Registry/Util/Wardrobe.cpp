@@ -447,6 +447,49 @@ namespace Registry
         }
     }
 
+    void Wardrobe::UndressAllRules(RE::Actor* a_actor, bool a_keepHeels)
+    {
+        if (!a_actor)
+            return;
+        for (size_t i = 0; i < Idx(WardrobeGroup::Total); i++) {
+            const auto group = static_cast<WardrobeGroup>(i);
+            if (group == WardrobeGroup::Weapons)
+                continue;
+            auto rule = GetRule(a_actor, Scope::Scene, group);
+            rule.strip = StripRule::Strip;
+            if (group == WardrobeGroup::Feet)
+                rule.heelsOnly = a_keepHeels;
+            SetRule(a_actor, Scope::Scene, group, rule);
+            ApplyLive(a_actor, group);
+        }
+    }
+
+    void Wardrobe::DressAllRules(RE::Actor* a_actor)
+    {
+        if (!a_actor)
+            return;
+        for (size_t i = 0; i < Idx(WardrobeGroup::Total); i++) {
+            const auto group = static_cast<WardrobeGroup>(i);
+            auto rule = GetRule(a_actor, Scope::Scene, group);
+            rule.strip = StripRule::Keep;
+            SetRule(a_actor, Scope::Scene, group, rule);
+            ApplyLive(a_actor, group);
+        }
+    }
+
+    void Wardrobe::SetKeepHeels(RE::Actor* a_actor, bool a_keep)
+    {
+        if (!a_actor)
+            return;
+        auto rule = GetRule(a_actor, Scope::Scene, WardrobeGroup::Feet);
+        // only feet the scene already strips: the lock must never take off shoes nobody asked to remove
+        if (rule.heelsOnly == a_keep || rule.strip != StripRule::Strip)
+            return;
+        rule.heelsOnly = a_keep;
+        SetRule(a_actor, Scope::Scene, WardrobeGroup::Feet, rule);
+        ApplyLive(a_actor, WardrobeGroup::Feet);
+    }
+
     void Wardrobe::EndScene(const std::vector<RE::Actor*>& a_actors, const std::vector<bool>& a_redressAllowed)
     {
         for (size_t n = 0; n < a_actors.size(); n++) {

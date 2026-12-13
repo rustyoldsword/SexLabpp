@@ -18,6 +18,10 @@ Function EnableHotkeys(bool forced = false)
 	If(!HasPlayer && !forced)
 		return
 	EndIf
+	; Dwemer: pult - fix the switch for this scene; a save made in mouse mode must not keep the keys dead
+	_bPultScene = sslSystemConfig.GetSettingBool("bPatchScenePult") && HasPlayer
+	_bFocusedSceneHUD = false
+	_bFocusPaused = false
 	ToggleVisibilitySceneHUD(1)
 	RegisterHotkeys()
 	If (Config.HasVRIK)
@@ -49,9 +53,17 @@ int Property kGameHoldback      = 6  AutoReadOnly
 int Property kChangeAnimation   = 7  AutoReadOnly
 int Property kMoveScene         = 8  AutoReadOnly
 int Property kChangePartner     = 9  AutoReadOnly
+; Dwemer: pult - optional pult hotkeys (0 = unassigned); index - kPultBrowse = PultAction passed to PultHotkeyImpl
+int Property kPultBrowse        = 10 AutoReadOnly
+int Property kPultClimax        = 14 AutoReadOnly
 
 Function InitHotkeys()
-	Hotkeys = new int[10]
+	Hotkeys = new int[15]
+	Hotkeys[10] = sslSystemConfig.GetSettingInt("iPultBrowse")	; Dwemer: pult
+	Hotkeys[11] = sslSystemConfig.GetSettingInt("iPultFreeze")
+	Hotkeys[12] = sslSystemConfig.GetSettingInt("iPultSpeedUp")
+	Hotkeys[13] = sslSystemConfig.GetSettingInt("iPultSpeedDown")
+	Hotkeys[14] = sslSystemConfig.GetSettingInt("iPultClimax")
 	Hotkeys[kToggleSceneHUD]    = Config.ToggleSceneHUD
 	Hotkeys[kFocusSceneHUD]     = Config.FocusSceneHUD
 	Hotkeys[kToggleSceneGraph]  = Config.ToggleSceneGraph
@@ -81,6 +93,15 @@ Function RegisterHotkeys()
 	RegisterForKey(Hotkeys[kChangeAnimation])
 	RegisterForKey(Hotkeys[kMoveScene])
 	RegisterForKey(Hotkeys[kChangePartner])
+	If (_bPultScene)	; Dwemer: pult
+		int k = kPultBrowse
+		While (k <= kPultClimax)
+			If (Hotkeys[k] > 0)
+				RegisterForKey(Hotkeys[k])
+			EndIf
+			k += 1
+		EndWhile
+	EndIf
 EndFunction
 
 Function UnregisterHotkeys()
@@ -103,16 +124,27 @@ Event OnKeyDown(int aiKey)
 		return
 	EndIf
 	; SceneHUD
+	; Dwemer: pult - in a pult scene the DLL handles these two keys (it sees them in mouse mode too)
 	If (aiKey == Hotkeys[kToggleSceneHUD])
-		ToggleVisibilitySceneHUD()
+		If (!_bPultScene)
+			ToggleVisibilitySceneHUD()
+		EndIf
 		return
 	EndIf
 	If (aiKey == Hotkeys[kFocusSceneHUD])
-		ToggleFocusSceneHUD()
+		If (!_bPultScene)
+			ToggleFocusSceneHUD()
+		EndIf
 		return
 	EndIf
 	If (aiKey == Hotkeys[kToggleSceneGraph])
 		ToggleVisibilitySceneGraph()
+		return
+	EndIf
+	; Dwemer: pult - a pult key that is also a stock key (Advance, End, ...) stays the stock key: Find returns the first slot
+	int pultKey = Hotkeys.Find(aiKey)
+	If (pultKey >= kPultBrowse && _bPultScene)
+		PultHotkeyImpl(pultKey - kPultBrowse)
 		return
 	EndIf
 	If (_bFocusedSceneHUD || _bOpenedSceneGraph)
@@ -122,7 +154,8 @@ Event OnKeyDown(int aiKey)
 	_SkipHotkeyEvents = true
 	bool abModifier = Config.ModifierPressed()
 	bool abAdjustTarget = abModifier
-	If (Config.GameEnabled && HasPlayer)
+	; Dwemer: 3D CumFX's hand controls (spray/aim, by default the same mouse buttons) take their keys first
+	If (Config.GameEnabled && HasPlayer && !SLPPatches.KeyTakenByOtherMod(aiKey))
 		If (aiKey == Hotkeys[kGameRaiseEnj])
 			ProcessEnjGameArg("Stamina", _AdjustActor, abAdjustTarget)
 		ElseIf (aiKey == Hotkeys[kGameHoldback])
@@ -149,6 +182,12 @@ EndEvent
 bool _bOpenedSceneHUD = false
 bool _bFocusedSceneHUD = false
 bool _bOpenedSceneGraph = false
+bool _bPultScene = false	; Dwemer: pult - bPatchScenePult when this scene's hotkeys were enabled
+bool _bFocusPaused = false	; Dwemer: pult - the focus key actually paused the timer and enjoyment
+
+bool Function IsPultScene()	; Dwemer: pult - the switch as fixed for this scene (EnableHotkeys)
+	return _bPultScene && HasPlayer
+EndFunction
 
 Function ToggleVisibilitySceneHUD(int aiForceState = 0)
 	;[-1:ForceClose, 0:Toggle, 1:ForceOpen]
@@ -175,16 +214,24 @@ Function ToggleFocusSceneHUD(int aiForceState = 0)
 	If (_bOpenedSceneGraph)
 		ToggleVisibilitySceneGraph(-1)
 	EndIf
+	; Dwemer: pult - with the pult the mouse mode never pauses the scene (Freeze on the pult does).
+	; _bPultScene is the switch as it was when the scene began; unpausing follows whether a pause was applied.
 	If (aiForceState == -1 || (aiForceState == 0 && _bFocusedSceneHUD))
 		SetFocusSceneHUDImpl(false)
 		_bFocusedSceneHUD = false
-		EnjoymentPaused = false
-		PauseTimer(false)
+		If (_bFocusPaused)
+			_bFocusPaused = false
+			EnjoymentPaused = false
+			PauseTimer(false)
+		EndIf
 	ElseIf (aiForceState == 1 || (aiForceState == 0 && !_bFocusedSceneHUD))
 		SetFocusSceneHUDImpl(true)
 		_bFocusedSceneHUD = true
-		EnjoymentPaused = true
-		PauseTimer(true)
+		If (!_bPultScene)
+			_bFocusPaused = true
+			EnjoymentPaused = true
+			PauseTimer(true)
+		EndIf
 	EndIf
 EndFunction
 

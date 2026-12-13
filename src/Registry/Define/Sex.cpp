@@ -47,7 +47,8 @@ namespace Registry
                 return Settings::bCreatureGender ? Sex::Female : Sex::Male;
             }
             if (Settings::bPatchTNGGender) {
-                const auto keyword = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("TNG_Gentlewoman");
+                // looked up once (GetSex runs for every actor of every scene query); forms are loaded by then
+                static const auto keyword = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("TNG_Gentlewoman");
                 if (keyword && a_actor->HasKeyword(keyword)) {
                     return Settings::bTNGFutaAsMale ? Sex::Male : Sex::Futa;
                 }

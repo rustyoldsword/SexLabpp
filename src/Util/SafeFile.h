@@ -71,15 +71,19 @@ namespace Util::SafeFile
         std::vector<std::string> notes;   // what happened, for the log
     };
 
-    // Reads a_path with a_parse (which throws on bad content). A missing file is not an error. An empty or damaged
-    // file is copied aside and its backup is read instead.
+    // Reads a_path with a_parse (which throws on bad content). A missing file is not an error and reads as nothing:
+    // deleting a settings file resets it, its backup is not brought back. An empty or damaged file is copied aside,
+    // its backup is read instead and put back in its place, so the next write keeps a good backup.
     template <class T, class Parse>
     Loaded<T> Load(const fs::path& a_path, Parse&& a_parse)
     {
         Loaded<T> result;
         std::error_code ec;
         const bool exists = fs::exists(a_path, ec);
-        if (exists) {
+        if (!exists) {
+            return result;
+        }
+        {
             if (fs::file_size(a_path, ec) == 0 && !ec) {
                 result.notes.push_back(std::format("{} is empty", a_path.string()));
             } else {
@@ -98,7 +102,8 @@ namespace Util::SafeFile
         if (fs::exists(backup, ec) && fs::file_size(backup, ec) > 0) {
             try {
                 result.value = a_parse(backup);
-                result.notes.push_back(std::format("read the backup {}", backup.filename().string()));
+                fs::copy_file(backup, a_path, fs::copy_options::overwrite_existing, ec);
+                result.notes.push_back(std::format("read the backup {}{}", backup.filename().string(), ec ? "" : " and put it back"));
             } catch (const std::exception& e) {
                 result.notes.push_back(std::format("backup {} cannot be read either ({})", backup.filename().string(), e.what()));
             }

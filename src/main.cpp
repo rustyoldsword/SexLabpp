@@ -1,3 +1,4 @@
+#include "Integration/OAA.h"
 #include "Papyrus/Papyrus.h"
 #include "Registry/Library.h"
 #include "Registry/Stats.h"
@@ -108,6 +109,8 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message)
     case SKSE::MessagingInterface::kDataLoaded:
         Thread::Interface::UI::Theme::Load();
         Settings::Initialize();
+        Integration::OAA::CheckRegistryScript();
+        Integration::OAA::Detect();
         if (!GameForms::LoadData()) {
             logger::critical("Unable to load esp objects");
             const auto err =
@@ -136,6 +139,10 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message)
             Registry::Wardrobe::GetSingleton()->Save();
         });
         break;
+    case SKSE::MessagingInterface::kPreLoadGame:
+        // Dwemer: pult - a load in mouse mode must not leave input captured by a scene UI of the old session
+        Thread::Interface::SceneHUD::GetSingleton().ResetForLoad();
+        break;
     case SKSE::MessagingInterface::kPostLoadGame:
         // EventHandler::GetSingleton()->Register();
         // Scene actors of a mid-scene save (RemoveScale also drops their heel compensation), then the rest
@@ -144,6 +151,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message)
         NativePlayerVoiceSync::QueueSync();
         break;
     case SKSE::MessagingInterface::kNewGame:
+        Registry::Scale::GetSingleton()->CleanupStaleHeels();  // states of the session quit to the menu
         NativePlayerVoiceSync::QueueSync();
         break;
     }
@@ -195,6 +203,12 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
         logger::critical("Failed to register Listener");
         return false;
     }
+    // OStim Anchor Align builds that read SexLabRegistry.GetPositionHeights say so after load (not required)
+    msging->RegisterListener("OStimAnchorAlign", [](SKSE::MessagingInterface::Message* a_msg) {
+        if (a_msg && a_msg->type == Integration::OAA::kReadsPositionHeights) {
+            Integration::OAA::OnHeightsAnnounced();
+        }
+    });
 
     if (!Papyrus::Register()) {
         logger::critical("Failed to register papyrus functions");

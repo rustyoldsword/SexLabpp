@@ -96,6 +96,8 @@ namespace Papyrus::ThreadModel
     void InitSceneHUDImpl(QUESTARGS);
     void DestroySceneHUDImpl(QUESTARGS);
     void SetFocusSceneHUDImpl(QUESTARGS, bool a_focused);
+    void PultHotkeyImpl(QUESTARGS, int a_action);  // Dwemer: pult
+    void PultThreadEnded(QUESTARGS);              // Dwemer: pult - full thread reset (Initialize), not a quick reset
 
     void UpdateMenuTimerDisplay(QUESTARGS, float a_duration, float a_time);
     void OnStageChangedUpdateHUD(QUESTARGS);
@@ -155,6 +157,8 @@ namespace Papyrus::ThreadModel
         REGISTERFUNC(InitSceneHUDImpl, "sslThreadModel", true);
         REGISTERFUNC(DestroySceneHUDImpl, "sslThreadModel", true);
         REGISTERFUNC(SetFocusSceneHUDImpl, "sslThreadModel", true);
+        REGISTERFUNC(PultHotkeyImpl, "sslThreadModel", true);  // Dwemer: pult
+        REGISTERFUNC(PultThreadEnded, "sslThreadModel", true);
 
         REGISTERFUNC(UpdateMenuTimerDisplay, "sslThreadModel", true);
         REGISTERFUNC(OnStageChangedUpdateHUD, "sslThreadModel", true);

@@ -18,6 +18,8 @@ INI_SETTING(fFurnitureTiltTolerance, 10.0f, "Animation")
 INI_SETTING(bDeviceSceneFilter, true, "Devices")
 INI_SETTING(bDevicePreferBound, true, "Devices")
 
+INI_SETTING(bOAAIntegration, true, "Integrations")
+
 INI_SETTING(bHeelCompensation, true, "Heels")
 INI_SETTING(bHeelStandingScale, true, "Heels")
 INI_SETTING(bHeelKeepShoes, true, "Heels")

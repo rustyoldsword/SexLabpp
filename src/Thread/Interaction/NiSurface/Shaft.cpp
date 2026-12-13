@@ -445,6 +445,7 @@ namespace Thread::Interaction::NiSurface::Geometry
             if (currentSignature != equipmentSignature) {
                 equipmentSignature = currentSignature;
                 stableEquipmentFrames = 0;
+                surfaceSearchMisses = 0;
                 nextSurfaceSearch = now + SHAFT_SURFACE_RETRY_INTERVAL;
                 surfaceSearchDiagnosticsPending = true;
             }
@@ -456,7 +457,10 @@ namespace Thread::Interaction::NiSurface::Geometry
             if (stableEquipmentFrames >= SHAFT_EQUIPMENT_STABLE_FRAMES && now >= nextSurfaceSearch) {
                 DiscoverSurface(ownerActor, "retry", surfaceSearchDiagnosticsPending);
                 const auto finished = std::chrono::steady_clock::now();
-                nextSurfaceSearch = finished + SHAFT_SURFACE_RETRY_INTERVAL;
+                // Each search walks every mesh and bone of the actor: an actor that has no shaft mesh at all
+                // (no SOS/TNG schlong equipped) must not pay for it every second of the scene
+                surfaceSearchMisses = surface ? 0 : static_cast<std::uint8_t>(std::min<int>(surfaceSearchMisses + 1, 5));
+                nextSurfaceSearch = finished + std::min(SHAFT_SURFACE_RETRY_INTERVAL * (1 << surfaceSearchMisses), std::chrono::seconds{ 30 });
                 if (surface || surfaceSearchDiagnosticsPending || now >= nextSurfaceSearchLog) {
                     const auto elapsed = std::chrono::duration<double, std::milli>(finished - now);
                     logger::info("NiSurface Interaction: Shaft delayed surface initialization: actor={:X}, base='{}', equipment={:016X}, {:.2f}ms ({}), retry interval={}s",

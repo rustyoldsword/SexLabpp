@@ -33,6 +33,7 @@ namespace Thread::Hooks
                 if (!paused) {
                     Thread::Interaction::NiSurface::Manager::OnFrameUpdate(frameDelta);
                     Registry::Scale::GetSingleton()->Watchdog(frameDelta);
+                    Instance::SweepActorsAfterLoad(frameDelta);
                 }
                 PostSceneGuard::Update(paused ? 0.0f : frameDelta, IsWeaponDrawBlocked());
             }

@@ -1,6 +1,7 @@
 #include "Scale.h"
 
 #include "HeelMath.h"
+#include "Integration/OAA.h"
 #include "LegDebug.h"
 #include "Thread/AdultHeightPolicy.h"
 #include "Util/Script.h"
@@ -118,14 +119,66 @@ namespace Registry
         // Stock 0.03 skipped a 1.03 actor (1.03f - 1.0f is just below 0.03f) and left them taller than the animation
         constexpr float scaleTolerance{ 0.005f };
         constexpr float legScaleHold{ 0.01f };
-        constexpr float driftTranslation{ 0.05f };
-        constexpr float driftScale{ 0.001f };
         constexpr float reapplyCooldown{ 0.5f };
 
         bool IsFemale(RE::Actor* a_actor)
         {
             const auto base = a_actor->GetActorBase();
             return base ? base->GetSex() == RE::SEXES::kFemale : false;
+        }
+
+        // Digest of every key on one node except ours and the heel key (SKEE ignores the visitor's return value)
+        class ForeignKeyVisitor : public SKEE::INiTransformInterface::NodeVisitor
+        {
+        public:
+            ForeignKeyVisitor(std::string_view a_node, std::string_view a_ownKey) :
+              node(a_node), ownKey(a_ownKey) {}
+
+            bool VisitPosition(const char* a_node, const char* a_key, SKEE::INiTransformInterface::Position& a_position) override
+            {
+                if (Counts(a_node, a_key)) digest.Add(a_key, HeelMath::KeyDigest::Position, a_position.x, a_position.y, a_position.z);
+                return false;
+            }
+            bool VisitRotation(const char*, const char*, SKEE::INiTransformInterface::Rotation&) override { return false; }
+            bool VisitScale(const char* a_node, const char* a_key, float a_scale) override
+            {
+                if (Counts(a_node, a_key)) digest.Add(a_key, HeelMath::KeyDigest::Scale, a_scale);
+                return false;
+            }
+            bool VisitScaleMode(const char*, const char*, uint32_t) override { return false; }
+
+            std::uint64_t Value() const { return digest.Value(); }
+
+        private:
+            bool Counts(const char* a_node, const char* a_key) const
+            {
+                return a_node && a_key && _stricmp(a_node, node.data()) == 0 && _stricmp(a_key, ownKey.data()) != 0 &&
+                       _stricmp(a_key, heelKey) != 0;
+            }
+
+            std::string_view node;
+            std::string_view ownKey;
+            HeelMath::KeyDigest digest;
+        };
+
+        // What a heel solve is built from (see HeelMath::HeelInputs)
+        HeelMath::HeelInputs ReadHeelInputs(SKEE::INiTransformInterface* a_interface, RE::Actor* a_actor, const char* a_node, const char* a_ownKey)
+        {
+            HeelMath::HeelInputs inputs{};
+            inputs.actorScale = a_actor->GetScale();
+            if (!a_interface) {
+                return inputs;
+            }
+            const auto female = IsFemale(a_actor);
+            if (a_interface->HasNodeTransformPosition(a_actor, false, female, a_node, heelKey)) {
+                inputs.hasHeelKey = true;
+                inputs.heelKeyZ = a_interface->GetNodeTransformPosition(a_actor, false, female, a_node, heelKey).z;
+            }
+            inputs.hasOwnKey = a_interface->HasNodeTransformScale(a_actor, false, female, a_node, a_ownKey);
+            ForeignKeyVisitor visitor{ a_node, a_ownKey };
+            a_interface->VisitNodes(a_actor, false, female, visitor);
+            inputs.foreignKeys = visitor.Value();
+            return inputs;
         }
 
         // Height of a node in the unscaled skeleton space of the "NPC" node
@@ -265,7 +318,7 @@ namespace Registry
         assert(a_actor);
         {
             // Knee morphs go with the scene. Without a state (a save loaded mid-scene) they are cleared blindly.
-            bool morphed = LegDebug::Get().morph;
+            bool morphed = ::Settings::bPatchHeels && LegDebug::Get().morph;  // knee morphs exist only with Heels Compensation
             {
                 std::scoped_lock lock{ heelLock };
                 if (const auto where = heelStates.find(a_actor->GetFormID()); where != heelStates.end()) {
@@ -525,9 +578,37 @@ namespace Registry
         }
         std::scoped_lock lock{ heelLock };
         auto& state = heelStates[a_actor->GetFormID()];
+        state.driftStreak = 0;  // a new stage: drift is watched again
+        state.driftMuted = false;
         if (state.pelvisWeight != a_pelvisWeight || state.headWeight != a_headWeight) {
             state.pelvisWeight = a_pelvisWeight;
             state.headWeight = a_headWeight;
+            state.applied = false;
+        }
+    }
+
+    void Scale::SetRealHeights(RE::Actor* a_actor, bool a_realHeights)
+    {
+        if (!a_actor || !::Settings::bPatchHeels || !GetModernInterface()) {
+            return;
+        }
+        std::scoped_lock lock{ heelLock };
+        auto& state = heelStates[a_actor->GetFormID()];
+        if (state.realHeights != a_realHeights) {
+            state.realHeights = a_realHeights;
+            state.applied = false;
+        }
+    }
+
+    void Scale::SetKeepBodyScale(RE::Actor* a_actor, bool a_keep)
+    {
+        if (!a_actor || !::Settings::bPatchHeels || !GetModernInterface()) {
+            return;
+        }
+        std::scoped_lock lock{ heelLock };
+        auto& state = heelStates[a_actor->GetFormID()];
+        if (state.keepBodyScale != a_keep) {
+            state.keepBodyScale = a_keep;
             state.applied = false;
         }
     }
@@ -598,8 +679,7 @@ namespace Registry
             SetLegScale(a_actor, female, a_state, 1.0f);
             a_state.kneeShift = 0.0f;
             a_state.ankleShift = 0.0f;
-            a_state.expectedZ = npc->local.translate.z;
-            a_state.expectedScale = npc->local.scale;
+            a_state.appliedInputs = ReadHeelInputs(modernInterface, a_actor, basenode, namekey);
             a_state.applied = true;
             logger::info("Applying Node Transform to Actor = {:X}, Scale = {} -> {}, x = {}", a_actor->GetFormID(), baseScale, baseScale * sceneMult, sceneMult);
             return;
@@ -610,7 +690,11 @@ namespace Registry
         // The stage focus decides whether the pelvis (sex) or the head (kissing) has to match the bare-foot animation.
         HeelMath::StandingFit fit{};
         fit.lift = heel;
-        if (a_state.anchor > 0.0f) {
+        const bool liftOnly = HeelMath::UseLiftOnlyFit(a_state.realHeights, Integration::OAA::HeelAware());
+        if (liftOnly) {
+            // OStim Anchor Align counts the heel lift as height and aligns the bodies itself
+            fit = HeelMath::LiftOnlyFit(heel);
+        } else if (a_state.anchor > 0.0f) {
             HeelMath::StandingInput in;
             in.heel = heel;
             in.pelvis = { a_state.anchor, a_state.pelvisWeight };
@@ -625,7 +709,7 @@ namespace Registry
             in.tolAnchor = ::Settings::fHeelTolAnchor;
             in.kneeBlend = ::Settings::fHeelKneeBlend;
             in.ankleBlend = ::Settings::fHeelAnkleBlend;
-            in.bodyMin = ::Settings::fHeelMinFactor;
+            in.bodyMin = a_state.keepBodyScale ? 1.0f : ::Settings::fHeelMinFactor;  // a petite floor is never undercut
             in.legScaleMin = ::Settings::fHeelMinLegScale;
             in.kneeMax = ::Settings::fHeelMaxKneeShift;
             in.ankleMax = ::Settings::fHeelMaxAnkleShift;
@@ -653,9 +737,11 @@ namespace Registry
         position.z = (targetZ - zeroZ) / slope;
         modernInterface->AddNodeTransformPosition(a_actor, false, female, basenode, namekey, position);
         modernInterface->UpdateNodeTransforms(a_actor, false, female, basenode);
-        a_state.expectedZ = npc->local.translate.z;
-        a_state.expectedScale = npc->local.scale;
+        a_state.appliedInputs = ReadHeelInputs(modernInterface, a_actor, basenode, namekey);
         a_state.applied = true;
+        if (liftOnly && weight == 1.0f) {
+            logger::info("Heels {:X}: OStim Anchor Align mode, heel lift {:.2f} kept, no body/leg fit", a_actor->GetFormID(), heel);
+        }
         if (weight == 0.0f || weight == 1.0f) {
             logger::info("Heels {:X}: lift {:.2f}, {}, anchor {:.1f}, scene scale {:.3f} -> {:.3f}, NPC z {:.2f} -> {:.2f} (key z {:.2f}), body {:.3f}, legs -{:.2f} (thigh x{:.3f}, leg drop {:.1f})",
                 a_actor->GetFormID(), heel, weight == 1.0f ? "standing on heels" : "lift cancelled", a_state.anchor,
@@ -851,11 +937,25 @@ namespace Registry
                 state.weight = state.weight < state.targetWeight ? std::min(state.weight + step, state.targetWeight) : std::max(state.weight - step, state.targetWeight);
                 dirty = true;
             }
-        } else if (!dirty && state.cooldown <= 0.0f &&
-                   (std::abs(npc->local.translate.z - state.expectedZ) > driftTranslation || std::abs(npc->local.scale - state.expectedScale) > driftScale)) {
-            logger::info("Heels {:X}: NPC node changed outside the scene (z {:.2f} / {:.2f}, scale {:.3f} / {:.3f}), solving again",
-                a_actor->GetFormID(), npc->local.translate.z, state.expectedZ, npc->local.scale, state.expectedScale);
-            dirty = true;
+        } else if (!dirty && state.cooldown <= 0.0f && !state.driftMuted) {
+            // Solve again only when what the fit is built from changed (shoes, actor scale). A raw offset another
+            // SKSE plugin writes into the node (OStim Anchor Align, posers) is not ours to undo.
+            const auto now = ReadHeelInputs(GetModernInterface(), a_actor, basenode, namekey);
+            if (HeelMath::HeelInputsChanged(state.appliedInputs, now)) {
+                const auto& was = state.appliedInputs;
+                logger::info("Heels {:X}: heel/scale inputs changed (heel key {} {:.2f} -> {} {:.2f}, scale {:.3f} -> {:.3f}, own key {} -> {}, other keys {:016X} -> {:016X}), solving again",
+                    a_actor->GetFormID(), was.hasHeelKey, was.heelKeyZ, now.hasHeelKey, now.heelKeyZ, was.actorScale, now.actorScale,
+                    was.hasOwnKey, now.hasOwnKey, was.foreignKeys, now.foreignKeys);
+                if (++state.driftStreak >= 3) {
+                    // 2026-12-05: in OAA scenes this re-solved every 0.5 s for the whole scene (869 times in 3.5 min)
+                    state.driftMuted = true;
+                    logger::warn("Heels {:X}: inputs keep changing after every solve; drift ignored until the next stage.", a_actor->GetFormID());
+                } else {
+                    dirty = true;
+                }
+            } else {
+                state.driftStreak = 0;
+            }
         }
         // The animation must not undo the thigh scale; if it does, this actor falls back to the body-only fit
         if (!dirty && state.cooldown <= 0.0f && state.legScale < 1.0f && state.expectedThighScale > 0.0f) {
@@ -1122,11 +1222,16 @@ namespace Registry
             heelStates.clear();
         }
         sweepTimer = 0.0f;
-        SweepLeftovers();
+        if (::Settings::bPatchHeels) {  // switch off = stock: nothing of ours runs on actors outside scenes
+            SweepLeftovers();
+        }
     }
 
     void Scale::Watchdog(float a_delta)
     {
+        if (!::Settings::bPatchHeels) {
+            return;
+        }
         sweepTimer += a_delta;
         if (sweepTimer < sweepInterval) {
             return;

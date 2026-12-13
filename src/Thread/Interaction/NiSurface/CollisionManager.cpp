@@ -209,6 +209,9 @@ namespace Thread::Interaction::NiSurface
 
     void Manager::OnFrameUpdate(float a_delta)
     {
+        // The debug draw below writes into the scene UI, which a Papyrus thread may be destroying. Lock order is
+        // UI before this manager's lock (DestroyInstance: UI -> instances -> manager), so take it first.
+        const auto uiLock = Interface::SceneHUD::GetSingleton().LockUI();
         std::scoped_lock lock{ _mutex };
         static std::uint32_t frame = 0;
         //const bool logTiming = frame++ % TIMING_LOG_INTERVAL == 1;

@@ -176,11 +176,13 @@ namespace Registry
         RE::BSFixedString GetName() const { return name; }
         RE::BSFixedString GetAuthor() const { return author; }
         std::string_view GetHash() const { return hash; }
+        std::string_view GetFile() const { return file; }  // Dwemer: pult - registry file name, e.g. Billyy.slr
 
       public:
         std::vector<std::unique_ptr<Scene>> scenes;
 
       private:
+        std::string file;
         RE::BSFixedString name;
         RE::BSFixedString author;
         std::string hash;

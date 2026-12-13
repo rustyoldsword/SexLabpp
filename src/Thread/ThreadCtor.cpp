@@ -1,5 +1,6 @@
 #include "Thread.h"
 
+#include "Integration/OAA.h"
 #include "Registry/Define/Sex.h"
 #include "Registry/Util/Scale.h"
 #include "Registry/Util/RayCast.h"
@@ -14,12 +15,6 @@ namespace
     // Voices only: petite voices are tagged Petite, loli (female) or shota (male). Scene profiles use
     // AdultHeight::SceneProfileMask, where shota is not a profile tag.
     constexpr std::string_view PETITE_ADULT_VOICE_TAG{ "~Petite,~loli,~shota" };
-
-    bool IsShortAdultActor(RE::Actor* a_actor)
-    {
-        return a_actor && Registry::RaceKey{ a_actor }.Is(Registry::RaceKey::Human) &&
-               Registry::Scale::GetSingleton()->GetPetiteHeight(a_actor) <= Settings::fPetiteAdultScale;
-    }
 
     bool HasSceneTag(const Registry::Scene* a_scene, const std::string_view a_tag)
     {
@@ -208,9 +203,12 @@ namespace
         bool openings = (a_rules.permitVaginal || !(has("Vaginal") || has("Pussy"))) && (a_rules.permitAnal || !has("Anal"));
         if (!a_rules.permitVaginal && !a_rules.permitAnal) {
             // a closed crotch (hobble suit, belt): cunnilingus, fingering, facesitting, 69 or grinding scenes carry no
-            // Vaginal/Pussy tag, so only a blowjob or a handjob on the partner is left
-            constexpr std::array crotch{ "Cunnilingus"sv, "Fingering"sv, "Masturbation"sv, "Facesit"sv, "Facesitting"sv, "69"sv, "Sixtynine"sv, "Grinding"sv };
-            openings = openings && (has("Blowjob") || has("Handjob")) && std::ranges::none_of(crotch, has);
+            // Vaginal/Pussy tag, so they are ruled out by name. What is left must name an act that needs no crotch
+            // (an untagged scene may well be intercourse): blowjob, handjob, boobjob, footjob, kissing, spanking, lead-ins
+            constexpr std::array crotch{ "Cunnilingus"sv, "Fingering"sv, "Masturbation"sv, "Facesit"sv, "Facesitting"sv, "69"sv, "Sixtynine"sv, "Grinding"sv,
+                "Tribadism"sv, "Penetration"sv, "Toys"sv, "Fisting"sv };
+            constexpr std::array safe{ "Blowjob"sv, "Handjob"sv, "Boobjob"sv, "Footjob"sv, "Kissing"sv, "Spanking"sv, "LeadIn"sv, "Teasing"sv };
+            openings = openings && std::ranges::any_of(safe, has) && std::ranges::none_of(crotch, has);
         }
         if (has("NoSwap") || has("DeviousDevice") || has("Estrus")) {
             return openings;
@@ -247,9 +245,13 @@ namespace Thread
     {
         const auto library = Registry::Library::GetSingleton();
         if (Settings::bPatchPetite) {
-            voice = library->GetVoice(actor, Registry::TagDetails{ IsShortAdultActor(actor) ? PETITE_ADULT_VOICE_TAG :"-Petite,-loli,-shota"sv });
+            // the height is read once (GetPetiteHeight walks the skeleton and logs)
+            const bool shortAdult = data.IsHuman() && data.GetPetiteHeight() <= Settings::fPetiteAdultScale;
+            voice = library->GetVoice(actor, Registry::TagDetails{ shortAdult ? PETITE_ADULT_VOICE_TAG : "-Petite,-loli,-shota"sv });
             if (!voice) {
-                logger::warn("No {} voice found for actor {:X}.", IsShortAdultActor(actor) ? "Petite" : "normal", actor->GetFormID());
+                // No voice of that kind is installed for this race and sex: any voice beats a silent actor
+                logger::warn("No {} voice found for actor {:X}; using any voice.", shortAdult ? "Petite" : "normal", actor->GetFormID());
+                voice = library->GetVoice(actor, { "" });
             }
         } else {
             voice = library->GetVoice(actor, { "" });
@@ -263,13 +265,12 @@ namespace Thread
     }
 
     Instance::Instance(RE::TESQuest* a_linkedQst, const std::vector<RE::Actor*>& a_submissives, const SceneMapping& a_scenes, FurniturePreference a_furniturepref) :
-      linkedQst(a_linkedQst), petiteProfilesEnabled(Settings::bPatchPetite), center(nullptr), scenes({})
+      linkedQst(a_linkedQst), petiteProfilesEnabled(Settings::bPatchPetite), oaaRealHeights((Integration::OAA::Detect(), Integration::OAA::IsActive())),
+      oaaReadsHeights(oaaRealHeights && Integration::OAA::ReadsHeights()),
+      center(nullptr), scenes({})
     {
         const auto centerAct = InitializeReferences(a_submissives);
         const auto fragments = InitializeScenes(a_scenes, a_furniturepref);
-        if (petiteProfilesEnabled) {
-            FilterScenesByProfile();
-        }
         if (Settings::bPatchDevices) {
             FilterScenesByDevices(a_furniturepref);
         }
@@ -286,7 +287,7 @@ namespace Thread
         const auto& centerTy = center.offset.type;
         for (auto&& sceneArr : scenes) {
             const auto removed = std::erase_if(sceneArr, [&](const auto& scene) {
-                return !scene->IsCompatibleFurniture(centerTy) || (petiteProfilesEnabled && GetCompatibleAssignments(scene).empty());
+                return !scene->IsCompatibleFurniture(centerTy);  // every scene here already passed the height rules
             });
             if (sceneArr.begin() == priorityScenes.begin()) {
                 if (sceneArr.empty())
@@ -302,14 +303,21 @@ namespace Thread
         assert(success && "Failed to set active scene.");
     }
 
-    void Instance::FilterScenesByProfile()
+    void Instance::LogSceneProfile(size_t totalFiltered) const
     {
         const auto profile = GetSceneProfile();
-        size_t totalFiltered = 0;
-        for (auto&& sceneArr : scenes) {
-            totalFiltered += std::erase_if(sceneArr, [&](const auto& scene) {
-                return GetCompatibleAssignments(scene).empty();
-            });
+        if (IsRealHeightScene()) {
+            if (oaaReadsHeights) {
+                logger::info("Petite adult scene filter: OStim Anchor Align mode (real heights, OAA reads the position heights), actors={}, removed {} scene(s) without a valid role assignment.",
+                    SceneProfileName(ClassifySceneProfile()), totalFiltered);
+            } else {
+                logger::info("Petite adult scene filter: OStim Anchor Align mode (real heights), profile={}, removed {} scene(s) made for a height difference or without a valid role assignment.",
+                    SceneProfileName(profile), totalFiltered);
+            }
+            if (scenes[SceneType::Primary].empty() && scenes[SceneType::Custom].empty()) {
+                logger::warn("OStim Anchor Align mode: no scene fits these actors at their real heights.");
+            }
+            return;
         }
         logger::info("Petite adult scene filter: profile={}, removed {} scene(s).", SceneProfileName(profile), totalFiltered);
         if (HasOnlyHumanActors()) {
@@ -331,7 +339,22 @@ namespace Thread
         return !positions.empty() && std::ranges::all_of(positions, [](const auto& p) { return p.data.IsHuman(); });
     }
 
+    bool Instance::IsRealHeightScene() const
+    {
+        return oaaRealHeights && HasOnlyHumanActors();
+    }
+
+    bool Instance::UsesHeightRules() const
+    {
+        return petiteProfilesEnabled || IsRealHeightScene();
+    }
+
     Instance::SceneProfile Instance::GetSceneProfile() const
+    {
+        return IsRealHeightScene() ? SceneProfile::Normal : ClassifySceneProfile();
+    }
+
+    Instance::SceneProfile Instance::ClassifySceneProfile() const
     {
         std::vector<AdultHeight::Participant> actors;
         for (const auto& p : positions) {
@@ -357,11 +380,40 @@ namespace Thread
 
     std::vector<std::vector<RE::Actor*>> Instance::GetCompatibleAssignments(const Registry::Scene* a_scene) const
     {
-        if (!a_scene || (petiteProfilesEnabled && !IsCompatibleSceneProfile(a_scene, GetSceneProfile()))) return {};
+        if (a_scene && IsRealHeightScene()) {
+            // Real heights, aligned by OStim Anchor Align. Untagged scenes with no short role: any height mix (OAA
+            // reads their role scales as the animated heights when it reads ours, else only roles near 1.0).
+            const auto roles = GetSceneHeightRoles(a_scene);
+            const auto roleData = GetSceneRoleData(a_scene);
+            if (!roles || !roleData) return {};
+            std::vector<float> roleScales;
+            for (const auto& r : *roleData) roleScales.push_back(r.scale);
+            const auto mask = GetSceneProfileMask(a_scene);
+            if (oaaReadsHeights ? AdultHeight::AcceptsWithRoleScales(mask, *roles, roleScales) : AdultHeight::AcceptsAtRealHeight(mask, *roles, roleScales)) {
+                std::vector<Registry::ActorFragment> fragments;
+                for (const auto& p : positions) fragments.push_back(p.data);
+                return a_scene->FindAssignments(fragments);
+            }
+            // Scenes made for a height difference (Petite, smf, short roles): only when OAA reads the heights, with
+            // the petite rules, so the short actors take the short roles they are animated for.
+            return oaaReadsHeights ? GetProfileAssignments(a_scene, ClassifySceneProfile(), true) : std::vector<std::vector<RE::Actor*>>{};
+        }
+        return GetProfileAssignments(a_scene, GetSceneProfile(), petiteProfilesEnabled);
+    }
+
+    bool Instance::IsShortActor(RE::Actor* a_actor) const
+    {
+        const auto p = std::ranges::find_if(positions, [a_actor](const auto& it) { return it.data.GetActor() == a_actor; });
+        return p != positions.end() && p->data.GetPetiteHeight() <= Settings::fPetiteAdultScale;
+    }
+
+    std::vector<std::vector<RE::Actor*>> Instance::GetProfileAssignments(const Registry::Scene* a_scene, SceneProfile a_profile, bool a_heightRules) const
+    {
+        if (!a_scene || (a_heightRules && !IsCompatibleSceneProfile(a_scene, a_profile))) return {};
         std::vector<Registry::ActorFragment> fragments;
         for (const auto& p : positions) fragments.push_back(p.data);
         auto found = a_scene->FindAssignments(fragments);
-        if (!petiteProfilesEnabled || !HasOnlyHumanActors()) return found;
+        if (!a_heightRules || !HasOnlyHumanActors()) return found;
         if (std::ranges::any_of(positions, [](const auto& p) {
             return !std::isfinite(p.data.GetScale()) || p.data.GetScale() <= 0.0f;
         })) return {};
@@ -370,25 +422,52 @@ namespace Thread
         // Owner exception: the scene does not mark which woman is petite. Billyy's Petite packs animate the petite
         // woman in the first position (owner checked 31 Petite Lesbian scenes in game 2026-11-11: with the petite
         // actor in A2 every one was swapped), so she goes first; the other order is kept only if nothing else fits.
-        if (IsUnmarkedPetiteFemalePairScene(a_scene, GetSceneProfile(), positions.size())) {
-            const auto isShort = [&](RE::Actor* a_actor) {
-                const auto p = std::ranges::find_if(positions, [a_actor](const auto& it) { return it.data.GetActor() == a_actor; });
-                return p != positions.end() && p->data.GetPetiteHeight() <= Settings::fPetiteAdultScale;
-            };
+        if (IsUnmarkedPetiteFemalePairScene(a_scene, a_profile, positions.size())) {
             std::vector<std::vector<RE::Actor*>> petiteFirst;
-            std::ranges::copy_if(found, std::back_inserter(petiteFirst), [&](const auto& a) { return !a.empty() && isShort(a.front()); });
+            std::ranges::copy_if(found, std::back_inserter(petiteFirst), [&](const auto& a) { return !a.empty() && IsShortActor(a.front()); });
             return petiteFirst.empty() ? found : petiteFirst;
         }
         std::erase_if(found, [&](const auto& assignment) {
             std::vector<bool> shortActors;
             for (auto* actor : assignment) {
-                const auto p = std::ranges::find_if(positions, [actor](const auto& it) { return it.data.GetActor() == actor; });
-                if (p == positions.end()) return true;
-                shortActors.push_back(p->data.GetPetiteHeight() <= Settings::fPetiteAdultScale);
+                if (std::ranges::none_of(positions, [actor](const auto& it) { return it.data.GetActor() == actor; })) return true;
+                shortActors.push_back(IsShortActor(actor));
             }
             return !AdultHeight::MatchesAssignment(shortActors, *roles);
         });
         return found;
+    }
+
+    std::vector<float> Instance::GetPositionHeights(const Registry::Scene* a_scene, const std::vector<RE::Actor*>& a_positions)
+    {
+        if (!a_scene || a_positions.empty() || a_positions.size() != a_scene->CountPositions()) return {};
+        std::shared_lock lock{ _mInstances };
+        for (auto&& instance : instances) {
+            const auto& self = *instance;
+            if (!self.IsRealHeightScene() || std::ranges::none_of(self.positions, [&](const auto& p) { return p.data.GetActor() == a_positions.front(); })) {
+                continue;
+            }
+            // OAA reads scene, stage and positions in separate calls: answer only for the scene this thread plays now
+            // (activeScene is read without the thread's own sync; a stale answer is dropped by OAA's next query)
+            if (self.activeScene != a_scene) return {};
+            const auto roles = GetSceneHeightRoles(a_scene);
+            const auto roleData = GetSceneRoleData(a_scene);
+            if (!roles || !roleData) return {};
+            std::vector<float> roleScales;
+            for (const auto& r : *roleData) roleScales.push_back(r.scale);
+            std::vector<bool> shortActors;
+            for (auto* actor : a_positions) shortActors.push_back(actor && self.IsShortActor(actor));
+            return AdultHeight::AnimatedHeights(*roles, roleScales, shortActors);
+        }
+        return {};
+    }
+
+    bool Instance::IsAdmittedOnlyByPetite(RE::Actor* a_actor) const
+    {
+        const auto position = std::ranges::find_if(positions, [a_actor](const auto& p) { return p.data.GetActor() == a_actor; });
+        // the same measure IsValidActorImpl compares with fMinScale
+        return position != positions.end() && position->data.IsHuman() && Settings::bAllowShortAdultHumans &&
+               position->data.GetScale() < Settings::fMinScale && position->data.GetPetiteHeight() > Settings::fPetiteAdultScale;
     }
 
     bool Instance::ShouldPreserveActorScale(RE::Actor* a_actor) const
@@ -440,7 +519,7 @@ namespace Thread
         const auto made = [&](const Registry::Scene* a_scene) { return HasSceneTag(a_scene, rules.boundTag); };
         // the allowed scenes; with bound arms only the ones made for the binding, when there are any
         const auto narrow = [&](std::vector<const Registry::Scene*> a_list) {
-            std::erase_if(a_list, [&](const auto* s) { return !allowed(s) || (petiteProfilesEnabled && GetCompatibleAssignments(s).empty()); });
+            std::erase_if(a_list, [&](const auto* s) { return !allowed(s) || (UsesHeightRules() && GetCompatibleAssignments(s).empty()); });
             if (wantMade && std::ranges::any_of(a_list, made)) {
                 std::erase_if(a_list, [&](const auto* s) { return !made(s); });
             }
@@ -474,6 +553,18 @@ namespace Thread
                         break;
                     subm.pop_back();
                 } while (true);
+                // The library search knows nothing of the caller's tags. Keep at least the caller's intent of force:
+                // a consensual request (kissing in an armbinder) never turns into a forced scene, and the other way round
+                const bool callerForced = !primary.empty() && std::ranges::all_of(primary, [](const auto* s) { return s->tags.HasTag(Registry::Tag::Forced); });
+                const bool callerGentle = !primary.empty() && std::ranges::none_of(primary, [](const auto* s) { return s->tags.HasTag(Registry::Tag::Forced); });
+                if (callerForced || callerGentle) {
+                    auto sameIntent = found;
+                    std::erase_if(sameIntent, [&](const auto* s) { return s->tags.HasTag(Registry::Tag::Forced) != callerForced; });
+                    // replacing scenes that fit is only worth it with the same intent; with nothing fitting, any scene beats none
+                    if (!sameIntent.empty() || !kept.empty()) {
+                        found = std::move(sameIntent);
+                    }
+                }
                 if (!found.empty() && (kept.empty() || std::ranges::any_of(found, made))) {
                     kept = std::move(found);
                 }
@@ -520,9 +611,24 @@ namespace Thread
         const auto fragments = std::ranges::fold_left(positions, std::vector<Registry::ActorFragment>{}, [&](auto&& acc, const auto& it) {
             return (acc.push_back(it.data), acc);
         });
+        // Height rules (Petite Profiles, OAA real heights) are part of "fits these actors", so a caller's list that
+        // fits only by sex still falls back to the library search below, exactly as stock does for a list that
+        // does not fit at all. With the rules off this is stock's FindAssignments test.
+        const bool heightRules = UsesHeightRules();
+        size_t heightRemoved = 0;
+        const auto fits = [&](const Registry::Scene* a_scene) {
+            if (!heightRules) {
+                return !a_scene->FindAssignments(fragments).empty();
+            }
+            if (!GetCompatibleAssignments(a_scene).empty()) {
+                return true;
+            }
+            heightRemoved += !a_scene->FindAssignments(fragments).empty();
+            return false;
+        };
         for (size_t i = 0; i < SceneType::Total; i++) {
             scenes[i] = std::ranges::fold_left(a_scenes[i], std::vector<const Registry::Scene*>{}, [&](auto&& acc, const Registry::Scene* it) {
-                if (it->FindAssignments(fragments).empty()) {
+                if (!fits(it)) {
                     logger::warn("Scene {}, {} has no assignments.", it->id, it->name);
                     return acc;
                 } else if (it->RequiresFurniture() && a_furniturepref == FurniturePreference::Disallow) {
@@ -545,6 +651,9 @@ namespace Thread
                 });
                 do {
                     scenes[i] = lib->LookupScenes(pos, {}, subm);
+                    if (heightRules) {
+                        std::erase_if(scenes[i], [&](const auto* s) { return !fits(s); });
+                    }
                     if (!scenes[i].empty())
                         break;
                     if (subm.empty())
@@ -554,6 +663,9 @@ namespace Thread
             }
         }
         logger::info("Scenes initialized: [{},{},{}].", scenes[SceneType::Primary].size(), scenes[SceneType::LeadIn].size(), scenes[SceneType::Custom].size());
+        if (heightRules) {
+            LogSceneProfile(heightRemoved);
+        }
         return fragments;
     }
 

@@ -6,3 +6,5 @@ The feature switches are ordinary SexLab settings: sslSystemConfig.GetSettingBoo
 ; One line per known mod: "Name|on/off|Detail"
 string[] Function GetIntegrations() global native
 string Function GetPatchVersion() global native
+; In a scene: another mod's scene controls take this key now (3D CumFX's spray/aim keys), so the enjoyment game skips it
+bool Function KeyTakenByOtherMod(int aiKey) global native

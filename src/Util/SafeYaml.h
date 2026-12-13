@@ -16,11 +16,12 @@ namespace Util::SafeYaml
         return loaded.value ? *loaded.value : YAML::Node{};
     }
 
-    // Whether the file or its backup is there, so a loader can tell "no settings yet" from "nothing to read".
+    // Whether the file is there, so a loader can tell "no settings yet" from "nothing to read". A backup alone does
+    // not count: a deleted file is a reset (SafeFile::Load)
     inline bool Exists(const std::filesystem::path& a_path)
     {
         std::error_code ec;
-        return std::filesystem::exists(a_path, ec) || std::filesystem::exists(SafeFile::BackupPath(a_path), ec);
+        return std::filesystem::exists(a_path, ec);
     }
 
     inline bool Save(const std::filesystem::path& a_path, const YAML::Node& a_node)

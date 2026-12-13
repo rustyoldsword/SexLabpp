@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <string_view>
 
 namespace Registry::HeelMath
 {
@@ -393,4 +396,82 @@ namespace Registry::HeelMath
         a_tracker.sinceApply = 0.0f;
         return true;
     }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // OStim Anchor Align (OAA) mode
+    //
+    // With OAA active and counting heels as height ([General] bHeelAware), the standing actor keeps the full heel
+    // lift and its own body: OAA bends the knees / moves the body to line up hips and faces. Our body and leg fit on
+    // top would correct the same lift twice.
+    // ---------------------------------------------------------------------------------------------------------
+    inline StandingFit LiftOnlyFit(float a_heel)
+    {
+        StandingFit fit{};
+        fit.lift = a_heel;
+        return fit;
+    }
+
+    inline bool UseLiftOnlyFit(bool a_realHeightScene, bool a_oaaHeelAware)
+    {
+        return a_realHeightScene && a_oaaHeelAware;
+    }
+
+    // What the heel fit of an actor is built from. The fit is solved again only when one of these changes (shoes
+    // swapped, actor rescaled), never because another SKSE plugin (OAA, posers) wrote an offset into the "NPC" node.
+    struct HeelInputs
+    {
+        float heelKeyZ{ 0.0f };      // NiOverride heel key on "NPC" (z), as the heel frameworks set it
+        bool hasHeelKey{ false };
+        float actorScale{ 1.0f };     // Actor::GetScale()
+        bool hasOwnKey{ false };      // our own key is still there (another mod may wipe all transforms)
+        std::uint64_t foreignKeys{ 0 };  // KeyDigest of every other mod's key on "NPC"
+    };
+
+    inline bool HeelInputsChanged(const HeelInputs& a_applied, const HeelInputs& a_now)
+    {
+        constexpr float heelTolerance{ 0.05f };
+        constexpr float scaleTolerance{ 0.001f };
+        return a_applied.hasHeelKey != a_now.hasHeelKey ||
+               std::abs(a_applied.heelKeyZ - a_now.heelKeyZ) > heelTolerance ||
+               std::abs(a_applied.actorScale - a_now.actorScale) > scaleTolerance ||
+               a_applied.hasOwnKey != a_now.hasOwnKey ||
+               a_applied.foreignKeys != a_now.foreignKeys;
+    }
+
+    // Order-independent digest of NiOverride keys (SKEE visits them in hash-map order). Values are rounded to 0.01,
+    // so float noise does not count as a change. 0 = no keys.
+    class KeyDigest
+    {
+    public:
+        enum Kind : std::uint64_t
+        {
+            Position = 1,
+            Scale = 2
+        };
+
+        void Add(std::string_view a_key, Kind a_kind, float a_x, float a_y = 0.0f, float a_z = 0.0f)
+        {
+            std::uint64_t h = 14695981039346656037ULL;  // FNV-1a
+            const auto mix = [&h](std::uint64_t a_v) {
+                for (int i = 0; i < 8; ++i) {
+                    h ^= (a_v >> (i * 8)) & 0xFF;
+                    h *= 1099511628211ULL;
+                }
+            };
+            for (const char c : a_key) {
+                h ^= static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(c)));
+                h *= 1099511628211ULL;
+            }
+            mix(a_kind);
+            for (const float v : { a_x, a_y, a_z }) {
+                mix(static_cast<std::uint64_t>(std::isfinite(v) ? std::llround(v * 100.0f) : 0));
+            }
+            sum += h | 1;  // never adds 0, so a key always counts
+        }
+
+        std::uint64_t Value() const { return sum; }
+
+    private:
+        std::uint64_t sum{ 0 };
+    };
 }

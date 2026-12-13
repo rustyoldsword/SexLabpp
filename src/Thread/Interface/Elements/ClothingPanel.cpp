@@ -34,10 +34,39 @@ namespace Thread::Interface
             }
         }
 
+        // What the actor wears, read at most four times a second: GetWorn builds the whole inventory map, and a frame
+        // asks for it once per clothing group (13 times per actor). Render thread only.
+        const std::vector<Wardrobe::WornItem>& WornNow(RE::Actor* a_actor)
+        {
+            struct Entry
+            {
+                double readAt{ -1.0 };
+                std::vector<Wardrobe::WornItem> items;
+            };
+            static std::unordered_map<RE::FormID, Entry> cache;
+            static const std::vector<Wardrobe::WornItem> none;
+            if (!a_actor)
+                return none;
+            const double now = ImGuiMCP::GetTime();
+            auto& entry = cache[a_actor->GetFormID()];
+            if (entry.readAt < 0.0 || now - entry.readAt > 0.25 || now < entry.readAt) {
+                entry.items = Wardrobe::GetSingleton()->GetWorn(a_actor);
+                entry.readAt = now;
+            }
+            if (cache.size() > 32)  // actors of old scenes
+                std::erase_if(cache, [&](const auto& a_it) { return now - a_it.second.readAt > 10.0; });
+            return entry.items;
+        }
+
+        bool WornInGroup(RE::Actor* a_actor, WardrobeGroup a_group)
+        {
+            return std::ranges::any_of(WornNow(a_actor), [&](const Wardrobe::WornItem& a_item) { return a_item.group == a_group; });
+        }
+
         std::string WornText(RE::Actor* a_actor, WardrobeGroup a_group)
         {
             std::string text;
-            for (const auto& worn : Wardrobe::GetSingleton()->GetWorn(a_actor)) {
+            for (const auto& worn : WornNow(a_actor)) {
                 if (worn.group != a_group)
                     continue;
                 if (!text.empty())
@@ -177,30 +206,18 @@ namespace Thread::Interface
         wardrobe->ApplyLive(a_actor, a_group);
     }
 
-    void ClothingPanel::OnUndressAll(RE::Actor* a_actor)
+    void ClothingPanel::OnUndressAll(SceneHUD& a_hud, RE::Actor* a_actor)
     {
+        // heels stay on when this actor's Feet rule says so or the pult's Keep heels lock is on: one answer for
+        // the pult's Undress and this tab's
         auto* wardrobe = Wardrobe::GetSingleton();
-        for (size_t i = 0; i < kGroupCount; i++) {
-            const auto group = static_cast<WardrobeGroup>(i);
-            if (group == WardrobeGroup::Weapons)
-                continue;
-            auto rule = wardrobe->GetRule(a_actor, Scope::Scene, group);
-            rule.strip = StripRule::Strip;
-            wardrobe->SetRule(a_actor, Scope::Scene, group, rule);
-            wardrobe->ApplyLive(a_actor, group);
-        }
+        const bool keepHeels = wardrobe->GetRule(a_actor, Scope::Scene, WardrobeGroup::Feet).heelsOnly || a_hud.PultKeepsHeels();
+        wardrobe->UndressAllRules(a_actor, keepHeels);
     }
 
     void ClothingPanel::OnDressAll(RE::Actor* a_actor)
     {
-        auto* wardrobe = Wardrobe::GetSingleton();
-        for (size_t i = 0; i < kGroupCount; i++) {
-            const auto group = static_cast<WardrobeGroup>(i);
-            auto rule = wardrobe->GetRule(a_actor, Scope::Scene, group);
-            rule.strip = StripRule::Keep;
-            wardrobe->SetRule(a_actor, Scope::Scene, group, rule);
-            wardrobe->ApplyLive(a_actor, group);
-        }
+        Wardrobe::GetSingleton()->DressAllRules(a_actor);
     }
 
     void ClothingPanel::RenderGroupRow(SceneHUD& a_hud, RE::Actor* a_actor, WardrobeGroup a_group)
@@ -415,7 +432,7 @@ namespace Thread::Interface
         ImGuiMCP::Dummy(ImVec2{ 0.0f, gap });
         ImGuiMCP::SetCursorPosX(padH);
         if (IconLabelButton("a_undress", "action_undress", "Undress", false, false, ImVec2{ thirdW, scale.Px(28.0f) }))
-            OnUndressAll(actor);
+            OnUndressAll(a_hud, actor);
         ImGuiMCP::SameLine(0.0f, gap);
         if (IconLabelButton("a_dress", "action_dress", "Dress", false, false, ImVec2{ thirdW, scale.Px(28.0f) }))
             OnDressAll(actor);
@@ -449,7 +466,7 @@ namespace Thread::Interface
         for (size_t i = 0; i < kGroupCount; i++) {
             const auto group = static_cast<WardrobeGroup>(i);
             // "Other" only matters if the actor actually wears something unclassified
-            if (group == WardrobeGroup::Other && !Wardrobe::GetSingleton()->IsGroupWorn(actor, group))
+            if (group == WardrobeGroup::Other && !WornInGroup(actor, group))
                 continue;
             RenderGroupRow(a_hud, actor, group);
         }

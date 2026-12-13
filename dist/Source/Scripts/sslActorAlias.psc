@@ -1440,7 +1440,9 @@ EndFunction
 
 float Function CalcEnjoymentAdjusted()
 	bool abAddEnjInst = true
-	If ((_PainInterCur > 10) || (_Config.GameRequiredOnHighEnj && _Thread.ElementUI_EnjBars && _FullEnjoyment >= 80 && _ActorRef == _PlayerRef))
+	; Dwemer: pult - the high-enjoyment game lives in the stock bars; the pult draws vials and the DLL drops the attempt
+	; (SceneHUD::RegisterRaiseEnjoymentAttempt), so in a pult scene the game cannot be required or the player sticks at 80
+	If ((_PainInterCur > 10) || (_Config.GameRequiredOnHighEnj && _Thread.ElementUI_EnjBars && _FullEnjoyment >= 80 && _ActorRef == _PlayerRef && !_Thread.IsPultScene()))
 		abAddEnjInst = false
 	EndIf
 	float EnjInst = 0.0

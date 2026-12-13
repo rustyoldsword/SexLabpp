@@ -1,5 +1,8 @@
 #include "SLPPatches.h"
 
+#include "Integration/CumFX3D.h"
+#include "Integration/OAA.h"
+
 namespace Papyrus::Patches
 {
     namespace
@@ -47,6 +50,11 @@ namespace Papyrus::Patches
     std::string GetPatchVersion(RE::StaticFunctionTag*)
     {
         return "2.19.0-rso.2";
+    }
+
+    bool KeyTakenByOtherMod(RE::StaticFunctionTag*, int32_t a_key)
+    {
+        return a_key > 0 && Integration::CumFX3D::TakesKeyNow(static_cast<std::uint32_t>(a_key));
     }
 
     std::vector<std::string> GetIntegrations(RE::StaticFunctionTag*)
@@ -109,6 +117,11 @@ namespace Papyrus::Patches
         const auto skee = SksePlugin({ "skee" });
         // skee reports a plain build number (1) instead of the RaceMenu version, so no version is shown
         ret.push_back(Line("RaceMenu (skee)", !skee.empty(), skee.empty() ? "Not installed - Heels Compensation needs it" : "Installed"));
+
+        ret.push_back(Line("3D CumFX", Integration::CumFX3D::IsLoaded(), Integration::CumFX3D::StatusLine()));
+
+        ret.push_back(Line("OStim Anchor Align", Integration::OAA::GetStatus() != Integration::OAA::Status::NotInstalled,
+            Integration::OAA::StatusLine()));
 
         return ret;
     }

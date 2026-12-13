@@ -35,6 +35,11 @@ namespace Registry
         void SetHeelsOnly(RE::Actor* a_actor);
         // What the coming stage needs to line up while standing: the pelvis (sex), the head (kissing) or both
         void SetStageFocus(RE::Actor* a_actor, float a_pelvisWeight, float a_headWeight);
+        // The actor is in a human scene at real heights aligned by OStim Anchor Align (heels: lift only)
+        void SetRealHeights(RE::Actor* a_actor, bool a_realHeights);
+        // The actor's scene scale is a floor (a petite adult raised to fPetiteMinScale): the standing heel fit must
+        // not shrink the body below it, so the legs and joints take the whole lift
+        void SetKeepBodyScale(RE::Actor* a_actor, bool a_keep);
         void UpdateHeels(RE::Actor* a_actor, float a_delta, bool a_animationRunning);
         bool WearsHighHeels(RE::Actor* a_actor);
         // After a load: forget scene states and remove what scenes left on the loaded actors
@@ -86,8 +91,7 @@ namespace Registry
             float weight{ 0.0f };                   // 0 = heel lift cancelled, 1 = standing on heels with scale compensation
             float targetWeight{ 0.0f };
             float anchor{ 0.0f };                   // pelvis height in unscaled skeleton units while standing
-            float expectedZ{ 0.0f };
-            float expectedScale{ 1.0f };
+            HeelMath::HeelInputs appliedInputs{};   // what the last solve was built from; drift = these changed
             float heel{ 0.0f };
             float stageTime{ 0.0f };
             float cooldown{ 0.0f };
@@ -108,6 +112,12 @@ namespace Registry
             std::vector<float> heads{};
             std::vector<float> thighVerticals{};
             std::vector<float> shinVerticals{};
+            bool realHeights{ false };              // SetRealHeights: OAA scene, heel fit is lift only
+            bool keepBodyScale{ false };            // SetKeepBodyScale: scene scale is the petite floor
+            // Drift re-solves in a row that did not settle (something keeps rewriting what we read): after a few,
+            // drift is ignored until the next stage instead of re-solving every 0.5 s for the whole scene
+            std::uint8_t driftStreak{ 0 };
+            bool driftMuted{ false };
             float pelvisWeight{ 1.0f };             // what this stage lines up (SetStageFocus)
             float headWeight{ 0.2f };
             float kneeShift{ 0.0f };                // joint shifts asked for now, weight included, skeleton units

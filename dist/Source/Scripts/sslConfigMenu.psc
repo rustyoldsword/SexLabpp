@@ -1019,12 +1019,25 @@ Function RSOPatchesPage()
 	AddStateOptionBool("bPatchPetite", "Petite Profiles")
 	AddStateOptionBool("bPatchHeels", "Heels Compensation")
 	AddStateOptionBool("bPatchClothing", "Clothing tab")
+	AddStateOptionBool("bPatchScenePult", "Scene pult") ; Dwemer: pult
 	AddStateOptionBool("bPatchDevices", "Devious Devices scene filter")
 	AddStateOptionBool("bPatchEnjoyment", "Enjoyment fix")
 	AddHeaderOption("Native gender and voice")
 	AddStateOptionBool("bPatchTNGGender", "Native TNG gender detection")
 	AddStateOptionBool("bTNGFutaAsMale", "TNG: treat Futa as Male")
 	AddStateOptionBool("bPatchVoiceSexSync", "Native voice sex sync")
+	; Dwemer: pult - hotkeys; the first two are the stock scene keys, shown here for convenience
+	AddHeaderOption("Scene pult hotkeys")
+	bool pultOff = !sslSystemConfig.GetSettingBool("bPatchScenePult")
+	AddStateOptionSlider("fPultScale", "Pult size", 0.8, 0.5, 1.5, 0.05, "{2}")
+	AddStateOptionKey("iFocusSceneHUD", "Mouse / camera", true, true, abDisable = pultOff)
+	AddStateOptionKey("iToggleSceneHUD", "Hide pult", true, true, abDisable = pultOff)
+	AddStateOptionKey("iPultMenu", "SexLab P+ menu", abDisable = pultOff)
+	AddStateOptionKey("iPultBrowse", "Browse scenes", abDisable = pultOff)
+	AddStateOptionKey("iPultFreeze", "Freeze / resume", abDisable = pultOff)
+	AddStateOptionKey("iPultSpeedUp", "Speed up", abDisable = pultOff)
+	AddStateOptionKey("iPultSpeedDown", "Speed down", abDisable = pultOff)
+	AddStateOptionKey("iPultClimax", "Climax", abDisable = pultOff)
 	AddEmptyOption()
 	AddTextOption("All switches off", "stock SexLab P+", OPTION_FLAG_DISABLED)
 	AddTextOption("Changes apply", "from the next scene", OPTION_FLAG_DISABLED)
@@ -1054,7 +1067,10 @@ Function RSOPatchesPage()
 	If (sslSystemConfig.GetSettingBool("bPatchVoiceSexSync"))
 		active += 1
 	EndIf
-	AddTextOption("Active patches", active + " of 7", OPTION_FLAG_DISABLED)
+	If (sslSystemConfig.GetSettingBool("bPatchScenePult"))
+		active += 1
+	EndIf
+	AddTextOption("Active patches", active + " of 8", OPTION_FLAG_DISABLED)
 	AddTextOption("Integrations", "see the next page", OPTION_FLAG_DISABLED)
 EndFunction
 
@@ -1065,6 +1081,8 @@ String Function RSOPatchInfo(String asSetting)
 		return "High heels in scenes: an actor standing on the feet keeps the heels and is scaled to the animation, everyone else has the heel lift removed; heels are not stripped.\nOff: stock scaling. Applies from the next scene."
 	ElseIf (asSetting == "bPatchClothing")
 		return "Clothing tab in the scene HUD and the strip/redress rules of Wardrobe.yaml.\nOff: stock stripping, the tab is hidden. Applies from the next strip."
+	ElseIf (asSetting == "bPatchScenePult")
+		return "Always-on scene control pult, bottom left. The mouse key switches mouse/camera without pausing; the SexLab P+ menu has its own key; the hide key hides all UI.\nOff: stock scene HUD. Applies from the next scene."
 	ElseIf (asSetting == "bPatchDevices")
 		return "Scenes are chosen by the Devious Devices each actor wears (belt, plug, gag, bra, hobble dress, bound arms), with DD's own rules, so DD no longer ends or replaces the scene.\nOff: stock scene choice. Applies from the next scene."
 	ElseIf (asSetting == "bPatchTNGGender")

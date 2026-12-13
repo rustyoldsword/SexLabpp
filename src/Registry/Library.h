@@ -168,6 +168,10 @@ namespace Registry
         std::map<RE::FormID, VoicePitch> savedPitches{};   // VoiceType -> Pitch (or fixed Voice)
         std::map<RE::FormID, const Voice*> savedVoices{};  // NPC -> Voice
         std::set<RE::FormID> chosenVoices{};               // NPCs of savedVoices whose voice was chosen, not picked
+        // Dwemer: the voice files outlive sessions in which an NPC's plugin is missing or the NPC is not loaded
+        mutable std::map<RE::FormID, std::string> voiceKeys{};  // NPC -> its "0xID|plugin" key as read from or written to the files
+        std::vector<std::string> unresolvedChosen{};       // chosen entries whose plugin is not loaded now, written back unchanged
+        mutable std::set<RE::FormID> clearedVoices{};      // ClearVoice / SaveVoice("") since the last save: removed from the cache file
 
         mutable std::shared_mutex _mExpressions{};
         std::map<RE::BSFixedString, Expression, FixedStringCompare> expressions{};

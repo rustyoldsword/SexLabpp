@@ -100,6 +100,7 @@ namespace Papyrus::ActorStats
         REGISTERFUNC(GetSexuality, "SexLabStatistics", true);
         REGISTERFUNC(SetSexuality, "SexLabStatistics", true);
         REGISTERFUNC(MapSexuality, "SexLabStatistics", true);
+        REGISTERFUNC(ResetStatistics, "SexLabStatistics", true);  // Dwemer: declared and implemented upstream, never bound (MCM reset did nothing)
 
         REGISTERFUNC(GetEveryStatisticID, "sslActorStats", true);
         REGISTERFUNC(GetLegacyStatistic, "sslActorStats", true);

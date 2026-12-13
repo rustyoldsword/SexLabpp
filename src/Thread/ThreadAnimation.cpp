@@ -71,6 +71,34 @@ namespace Thread
         std::mutex loadedActorLock;
         std::vector<RE::FormID> loadedActors;
 
+        // Whether the actor fills a SexLab position alias (a ReferenceAlias running sslActorAlias). Only those have a
+        // thread that unlocks them again through SetActorCollisions. The AnimatingFaction rank alone is not enough: the
+        // player gets rank 1 when taking control of an NPC scene, and an aborted scene can leave a rank behind
+        bool FillsSexLabActorAlias(RE::Actor* a_actor)
+        {
+            const auto aliases = a_actor->extraList.GetByType<RE::ExtraAliasInstanceArray>();
+            if (!aliases) {
+                return false;
+            }
+            const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+            const auto policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
+            if (!policy) {
+                return false;
+            }
+            RE::BSReadLockGuard guard{ aliases->lock };
+            for (const auto instance : aliases->aliases) {
+                if (!instance || !instance->alias || instance->alias->GetVMTypeID() != RE::BGSRefAlias::VMTYPEID) {
+                    continue;
+                }
+                const auto handle = policy->GetHandleForObject(RE::BGSRefAlias::VMTYPEID, instance->alias);
+                Script::ObjectPtr object{};
+                if (handle != policy->EmptyHandle() && vm->FindBoundObject(handle, "sslActorAlias", object) && object) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         bool IsPlayerDialogueActive()
         {
             const auto ui = RE::UI::GetSingleton();
@@ -187,6 +215,11 @@ namespace Thread
             if (!a_actor || a_actor->GetFactionRank(faction, a_actor->IsPlayerRef()) <= 0) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
+            if (!FillsSexLabActorAlias(a_actor)) {
+                // Nothing would ever unlock it again (thread control of an NPC scene, a rank left by an aborted scene)
+                logger::info("Actor {:X} has a SexLab animating rank but no position alias; not locked after load.", a_actor->GetFormID());
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
             Registry::Scale::GetSingleton()->RemoveScale(a_actor);
             const auto actorState = a_actor->AsActorState();
             if (!a_actor->IsPlayerRef() && actorState->GetLifeState() == RE::ACTOR_LIFE_STATE::kRestrained) {
@@ -247,6 +280,46 @@ namespace Thread
     {
         std::scoped_lock lock{ loadedActorLock };
         loadedActors.clear();
+    }
+
+    void Instance::SweepActorsAfterLoad(float a_delta)
+    {
+        static float sinceCheck = 0.0f;
+        static std::unordered_map<RE::FormID, float> orphanedFor;
+        sinceCheck += a_delta;
+        if (sinceCheck < 1.0f) {
+            return;
+        }
+        const float elapsed = std::exchange(sinceCheck, 0.0f);
+        std::vector<RE::FormID> ids;
+        {
+            std::scoped_lock lock{ loadedActorLock };
+            ids = loadedActors;
+        }
+        if (ids.empty()) {
+            orphanedFor.clear();
+            return;
+        }
+        constexpr float kGraceSeconds = 3.0f;
+        for (const auto id : ids) {
+            const auto actor = RE::TESForm::LookupByID<RE::Actor>(id);
+            if (actor && FillsSexLabActorAlias(actor)) {
+                orphanedFor.erase(id);
+                continue;
+            }
+            if ((orphanedFor[id] += elapsed) < kGraceSeconds) {
+                continue;
+            }
+            orphanedFor.erase(id);
+            logger::info("Actor {:X} was locked after load but is in no SexLab position; releasing it.", id);
+            Collision::CollisionHandler::RemoveActor(id);
+            if (actor) {
+                ReleaseActorAfterLoad(actor);
+            } else {
+                std::scoped_lock lock{ loadedActorLock };
+                std::erase(loadedActors, id);
+            }
+        }
     }
 
     void Instance::CancelPendingAnimations(RE::TESQuest* a_linkedQst)
@@ -669,7 +742,22 @@ namespace Thread
                 Collision::CollisionHandler::AddActor(pending.actor->GetFormID());
                 const auto [pelvisWeight, headWeight] = StandingFocus(activeScene, activeStage);
                 Registry::Scale::GetSingleton()->SetStageFocus(pending.actor, pelvisWeight, headWeight);
-                if (petiteProfilesEnabled && ShouldPreserveActorScale(pending.actor)) {
+                Registry::Scale::GetSingleton()->SetRealHeights(pending.actor, IsRealHeightScene());
+                const auto petiteFloor = petiteProfilesEnabled && (IsRealHeightScene() || ShouldPreserveActorScale(pending.actor)) ?
+                                             GetPetiteFloorScale(pending.actor) :
+                                             std::nullopt;
+                Registry::Scale::GetSingleton()->SetKeepBodyScale(pending.actor, petiteFloor.has_value());
+                if (IsRealHeightScene()) {
+                    // OStim Anchor Align aligns the bodies: no scene scaling, only the adult height floor (a Petite
+                    // Profiles rule: with that switch off nobody is resized)
+                    if (const auto floor = petiteProfilesEnabled ? GetPetiteFloorScale(pending.actor) : std::nullopt) {
+                        logger::info("Petite actor {:X} below fPetiteMinScale: raised to {} for the scene.", pending.actor->GetFormID(), *floor);
+                        Registry::Scale::GetSingleton()->SetScale(pending.actor, positionInfo->data.GetRace(), *floor);
+                    } else {
+                        logger::info("OStim Anchor Align mode: real height kept for actor {:X}.", pending.actor->GetFormID());
+                        Registry::Scale::GetSingleton()->SetHeelsOnly(pending.actor);
+                    }
+                } else if (petiteProfilesEnabled && ShouldPreserveActorScale(pending.actor)) {
                     if (const auto floor = GetPetiteFloorScale(pending.actor)) {
                         logger::info("Petite actor {:X} below fPetiteMinScale: raised to {} for the scene.", pending.actor->GetFormID(), *floor);
                         Registry::Scale::GetSingleton()->SetScale(pending.actor, positionInfo->data.GetRace(), *floor);
@@ -677,6 +765,12 @@ namespace Thread
                         logger::info("Scene scaling preserved for petite actor {:X}.", pending.actor->GetFormID());
                         Registry::Scale::GetSingleton()->SetHeelsOnly(pending.actor);
                     }
+                } else if (petiteProfilesEnabled && IsAdmittedOnlyByPetite(pending.actor)) {
+                    // Between fPetiteAdultScale and fMinScale: stock would refuse her, Petite Profiles lets her in.
+                    // She is not short enough for Petite roles, so she plays an ordinary role at her own height
+                    // instead of being stretched to it
+                    logger::info("Actor {:X} is below fMinScale but not petite: plays at her own height.", pending.actor->GetFormID());
+                    Registry::Scale::GetSingleton()->SetHeelsOnly(pending.actor);
                 } else {
                     Registry::Scale::GetSingleton()->SetScale(pending.actor, positionInfo->data.GetRace(), positionInfo->data.GetScale());
                 }

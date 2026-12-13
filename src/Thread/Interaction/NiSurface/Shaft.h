@@ -64,6 +64,7 @@ namespace Thread::Interaction::NiSurface::Geometry
         std::chrono::steady_clock::time_point nextSurfaceSearch{};
         std::chrono::steady_clock::time_point nextSurfaceSearchLog{};
         bool surfaceSearchDiagnosticsPending{ false };
+        std::uint8_t surfaceSearchMisses{ 0 };  // Dwemer: retries back off 1, 2, 4 ... 30 s; reset when the equipment changes
 
         void DiscoverSurface(RE::Actor* a_actor, std::string_view a_trigger, bool a_logFailure = true);
         bool BindSurface(RE::BSGeometry* a_geometry, std::string_view a_modelPath, const std::vector<std::uint16_t>* a_knownChain = nullptr);

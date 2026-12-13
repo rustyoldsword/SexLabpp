@@ -1105,11 +1105,12 @@ string[] _interTypes
 string[] Property NameAllInteractions hidden
   string[] Function Get()
     If !_interTypes
-      ;IMP: order depends on int assigned to interTypes in sslThreadModel; leave both as-is!
-      string type_names = "pStimulation,aAnimObjFace,pAnimObjFace,pSuckingToes,pGrinding," \
-      + "pSkullfuck,aHandJob,aFootJob,aBoobJob,bKissing,aSuckingToes,pFacial,aOral," \
-      + "aLickingShaft,aDeepthroat,pVaginal,pAnal,aFacial,aGrinding,pHandJob,pFootJob," \
-      + "pBoobJob,pLickingShaft,pOral,pDeepthroat,aSkullfuck,aVaginal,aAnal"
+      ;IMP: index = the interaction type of SexLabThread (bKissing = 0 ... pAnal = 26) and of the DLL's
+      ; Interaction.h InterType. Dwemer: rebuilt in that order; the old list (28 names, pStimulation first) was the
+      ; order before the interaction rework and named every index wrongly.
+      string type_names = "bKissing,aAnimObjFace,pAnimObjFace,aGrinding,pGrinding,aSuckingToes,pSuckingToes," \
+      + "aFootJob,pFootJob,aHandJob,pHandJob,aBoobJob,pBoobJob,aFacial,pFacial,aLickingShaft,pLickingShaft," \
+      + "aOral,pOral,aDeepthroat,pDeepthroat,aSkullfuck,pSkullfuck,aVaginal,pVaginal,aAnal,pAnal"
       _interTypes = StringUtil.Split(type_names, ",")
     EndIf
     return _interTypes

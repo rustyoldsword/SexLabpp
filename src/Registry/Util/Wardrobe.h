@@ -114,6 +114,13 @@ namespace Registry
         void DressAllNow(RE::Actor* a_actor);
         // Takes off or puts back whatever the resolved rule of the group asks for
         void ApplyLive(RE::Actor* a_actor, WardrobeGroup a_group);
+        // Undress / Dress buttons (Clothing tab and scene pult): scene-scope rules for every group, applied live.
+        // a_keepHeels keeps high heels on (Feet "heels only") instead of taking the shoes off.
+        void UndressAllRules(RE::Actor* a_actor, bool a_keepHeels);
+        void DressAllRules(RE::Actor* a_actor);
+        // Scene pult "Keep heels" lock: sets or clears the scene-scope heels-only flag of the Feet group,
+        // only where the scene rule already strips the feet (no-op otherwise).
+        void SetKeepHeels(RE::Actor* a_actor, bool a_keep);
 
         // --- Rules ----------------------------------------------------------------------------
         GroupRule GetRule(RE::Actor* a_actor, Scope a_scope, WardrobeGroup a_group);

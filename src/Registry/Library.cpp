@@ -197,6 +197,7 @@ namespace Registry
                 logger::info("Native voice sex sync: discarded incompatible cached voice for actor {:X}.", a_actor->GetFormID());
                 savedVoices.erase(where);
                 chosenVoices.erase(a_actor->GetFormID());
+                clearedVoices.insert(a_actor->GetFormID());
             }
         }
         const RaceKey actRace{ a_actor };
@@ -325,9 +326,11 @@ namespace Registry
         if (v) {
             savedVoices.insert_or_assign(a_key, v);
             chosenVoices.insert(a_key);
+            clearedVoices.erase(a_key);
         } else {
             savedVoices.erase(a_key);
             chosenVoices.erase(a_key);
+            clearedVoices.insert(a_key);
         }
     }
 
@@ -336,6 +339,7 @@ namespace Registry
         std::unique_lock lock{ _mVoice };
         savedVoices.erase(a_key);
         chosenVoices.erase(a_key);
+        clearedVoices.insert(a_key);  // the cache file is merged on save: without this the voice came back next start
     }
 
     RE::TESSound* Library::PickSound(RE::BSFixedString a_voice, LegacyVoice a_legacysetting) const

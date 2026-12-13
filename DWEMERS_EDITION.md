@@ -1,4 +1,4 @@
-# SexLab P++ Dwemer's Edition 2.19.6 (for SexLab P+ 2.19.0)
+# SexLab P++ Dwemer's Edition 2.19.11 (for SexLab P+ 2.19.0)
 
 A patch package for **SexLab P+ 2.19.0**. Each patch can be switched off in the SexLab MCM; with every switch off,
 SexLab P+ runs its own stock code.
@@ -18,6 +18,63 @@ Two more switches have no MCM control and are on by default: `bPatchStanceGuard`
 `SKSE\SexLab\Settings.yaml`. With a switch off, that guard only writes to the log (`SexLabUtil.log`, lines that
 start with `Stance` and `Tilt`).
 
+## Scene pult
+Switch: "Scene pult" on the Dwemer Patches page (`bPatchScenePult`, on by default). Needs SKSE Menu Framework.
+
+In every scene with the player a compact panel stays on screen (bottom left, in the active SKSE Menu Framework theme).
+The game is never paused.
+
+| Key / control | What it does |
+|---|---|
+| Right Alt (the stock "focus scene HUD" key) | Switches between the mouse and the camera; the scene keeps playing |
+| `/` (the stock "toggle scene HUD" key) | Hides the scene UI and Skyrim's HUD; press again to bring both back |
+| Enter (`iPultMenu`) or the Settings button | Opens the stock SexLab scene menu |
+| Stage row | Stage arrows and a stage strip |
+| Scene row | Previous scene, Browse, next scene |
+| Speed row | 0.5x - 1.5x presets |
+| Action row | Freeze (stops the animation and auto-advance), Mute SFX, Climax (selected partner), Alignment, Swap roles, free camera, End |
+| Outfit row | Undress / Dress for him and for her (female and futa), Keep heels lock (on by default) |
+| Footer | Size -/+ (also the MCM slider "Pult size"), collapse to one line |
+
+Browse: type to search by name, tag or author, or use `tag:`, `package:`, `plugin:`, `id:` and a leading `-` to exclude.
+"Compatible" lists the scenes that fit the actors, "All" also shows the others greyed out. Sort by name, package or
+recently played.
+
+Liquid enjoyment vials replace the stock enjoyment bars, one per actor. Click a vial to pick the partner (gold rim),
+drag to move them. The enjoyment minigame is off in pult scenes.
+
+Optional pult hotkeys on the Dwemer Patches page (unassigned by default): Browse, Freeze, Speed up, Speed down, Climax.
+A pult key that is also a stock hotkey stays the stock hotkey. In NPC scenes you control, the stock keys work as before.
+
+Switch the pult off to get the stock SexLab P+ 2.19 scene HUD back.
+
+## OStim Anchor Align
+With [OStim Anchor Align](https://www.nexusmods.com/skyrimspecialedition/mods/200736) installed and its SexLab support on,
+P++ DE switches to real heights by itself:
+
+- Human scenes are no longer scaled to the animation. Every actor keeps their own height, and OStim Anchor Align lines up
+  hips, mouths and hands. With Petite Profiles on, actors below `fPetiteMinScale` are still raised to it.
+- Short adults get ordinary scenes, even without any Petite animation pack.
+- Scenes made for a height difference (Petite, the petite male smf / msmf / smsmf / smff scenes, and scenes whose
+  positions are scaled away from 1.0 by more than 0.05) need an OStim Anchor Align that reads the position heights from
+  P++ (`SexLabRegistry.GetPositionHeights`). OStim Anchor Align 0.10.3 does not: it treats every position as height 1.0
+  and would undo the difference those scenes are animated for, so with it they are not used.
+- The integration follows OStim Anchor Align's own settings at every scene start.
+- Heels: P++ still decides whether the heel lift stays (standing) or goes (kneeling, lying, sitting). The body and leg
+  fit on heels is left to OStim Anchor Align, unless its `bHeelAware` is 0.
+- Scenes with creatures work as before.
+- Recommended in `OStimAnchorAlign.ini`: `[General] bRestoreHeels = 0`. Lowering `fMinScale` in SexLab.ini is not
+  needed here: short adults are allowed.
+- To switch it off: `SKSE\Plugins\SexLab.ini`, `[Integrations] bOAAIntegration = 0`. The Integrations page shows whether
+  it is active.
+- For aligner authors: `float[] SexLabRegistry.GetPositionHeights(String asID, Actor[] akPositions)` returns the height
+  each position is animated for (0 = the actor's own height). An SKSE plugin named "OStimAnchorAlign" that reads it
+  sends message type `0x534C4831` to "SexLabUtil" after load.
+
+## 3D CumFX
+3D CumFX uses the left and right mouse buttons in the free camera and first person. P++ reads `3DCumFX.ini` and leaves
+those keys to it, so one click no longer also counts as a SexLab enjoyment key.
+
 ## MCM page "Integrations"
 A read-only list of the mods this build works with and whether each is active. Highlight a row to see details.
 
@@ -27,10 +84,69 @@ Start a new game.
 
 Requirements: SKSE, SexLab P+ 2.19.0, SKSE Menu Framework (scene HUD), RaceMenu (Heels Compensation and knee morphs),
 XPMSSE (knee and ankle joints).
-Optional: Devious Devices NG (scene filter). Recommended: Better Deformation with `NPC L Calf [LClf]` and
+Optional: Devious Devices NG (scene filter), OStim Anchor Align (real heights). Recommended: Better Deformation with `NPC L Calf [LClf]` and
 `NPC R Calf [RClf]` set to 1.0 in `BetterDeformation.json`, which keeps the front of a bent knee round.
 
 ## Changelog
+### 2.19.11
+
+New: scene pult (MCM > SexLab > Dwemer Patches > "Scene pult", on by default)
+- A compact control panel stays on screen in every scene with the player, drawn with SKSE Menu Framework in its active theme. No Prisma UI needed, no scripts of other mods replaced.
+- The game is never paused: Right Alt switches between the mouse and the camera while the scene keeps playing; `/` hides the scene UI together with Skyrim's HUD.
+- Stage arrows and a stage strip; previous scene, Browse and next scene; speed presets 0.5x-1.5x; Freeze (stops the animation and auto-advance), Mute SFX, Climax, Alignment, Swap roles, free camera and End.
+- Undress / Dress for the male and for the female/futa actors, and a Keep heels lock (on by default) that keeps high heels on through Undress, also in the Clothing tab.
+- Browse: type to search by name, or use `tag:`, `package:`, `plugin:`, `id:` and `-` to exclude; Compatible / All scenes; sort by name, package or recently played; scene count.
+- Liquid enjoyment vials, one per actor, replace the stock bars; click a vial to pick the partner, drag to move them.
+- Size -/+ (also an MCM slider), collapse to one line, Enter opens the stock SexLab menu. Optional hotkeys for Browse, Freeze, Speed up/down and Climax (unassigned by default).
+- With "game required on high enjoyment" on, the enjoyment game does not run in pult scenes (it lives in the stock bars), so the player's enjoyment is no longer held at 80 there; the raise key works as below 80.
+- Switch it off to get the stock SexLab P+ 2.19 scene HUD back.
+
+New: OStim Anchor Align integration
+- With OStim Anchor Align installed and its SexLab support on, human scenes are no longer scaled: every actor keeps her own height and OStim Anchor Align lines up hips, mouths and hands. Short adults get ordinary scenes, even without Petite animation packs.
+- Scenes made for a height difference (Petite, petite male smf/msmf/smsmf/smff, scaled roles) need an OStim Anchor Align that reads the position heights from P++ (new `SexLabRegistry.GetPositionHeights`). The current OStim Anchor Align 0.10.3 does not, so with it those scenes are not used.
+- P++ still decides whether the heel lift stays (standing) or goes (kneeling, lying, sitting). Switch: `[Integrations] bOAAIntegration` in SexLab.ini; the Integrations page shows the state.
+- The heel fit is solved again only when the shoes or the actor's scale change, and offsets other plugins write into the "NPC" node are no longer undone.
+
+Fixed
+- A save loaded after taking control of an NPC scene, or after a scene that never finished, no longer leaves the player or an NPC unable to move.
+- Petite: mods that start a scene with their own list of untagged scenes for a petite and a normal-height actor no longer fail with "No primary scenes found"; SexLab looks through the library instead, as stock does.
+- Petite: an actor raised to `fPetiteMinScale` is no longer shrunk again by the heel fit; actors between 0.85 and 0.88 play ordinary roles at their own height; a short actor gets an ordinary voice when no Petite voice is installed for her race.
+- Voices: a voice chosen in the MCM keeps its mark while the NPC's plugin is missing for a session; clearing a voice lasts after a restart.
+- Interactions: the mouth is found again on heads without a "Mouth" mesh (custom races), so oral, licking and kissing are detected there. A missing penis mesh is no longer searched for every second.
+- Devious Devices: a chastity belt or closed suit allows every scene that needs no crotch (boobjob, footjob, kissing, spanking, lead-ins). A gentle scene is never swapped for a forced one.
+- Afterglow 2.0: SexLab's invisible cum layers no longer take the overlay slots Afterglow paints into; swimming actors are no longer scanned every three seconds.
+- MCM Sex Diary: "Reset statistics" works (it was never connected upstream). `NameAllInteractions` names the interaction types in their real order.
+- Settings files: a deleted settings file stays deleted (it used to come back from its `.bak`); a damaged file is restored from its backup.
+- CumFx: a config whose texture folder is not installed (the UBE config without UBE textures) is skipped quietly.
+- 3D CumFX: SexLab's enjoyment keys leave the mouse buttons to 3D CumFX in the free camera and first person, so one click no longer does both.
+- Scene UI: it can no longer be drawn while its scene is being freed (a possible crash at scene end or on a quick reset); hiding it no longer hides the pause menu or the console.
+- With Heels Compensation or the stance guard switched off, nothing of theirs runs any more (switch off = stock).
+
+### 2.19.10
+
+- Fixed male Petite scenes not starting since 2.19.9 (for example Anubs Petite). Scenes tagged `shota` together with `smf`, `msmf`, `smsmf` or `smff` were read as two profiles at once and dropped. `shota` now only marks Petite voices.
+- A voice chosen in the MCM, or set by another mod, is kept. The Petite voice filter and the player voice sync no longer replace it. Petite voices are still picked automatically by height.
+- Ported from SexLab P+ 2.19.0-dev.2: actor statistics are kept when a save is loaded (upstream PR #88).
+- Ported the CumFx fixes from dev.1 and dev.2 (upstream PRs #80-82): per-profile overlay areas for UBE, layers no longer stay on the body when a cum type moves to another slot, and the drying timer no longer jumps when the timescale changes. Afterglow 2.0 still hides SexLab's own overlays and paints its own.
+- SexLab now only closes a mouth it opened itself, so lip-sync mods such as SLOVE keep working during scenes (upstream PR #89).
+
+### 2.19.9
+
+- Fixed creature race data being mistaken for a humanoid role flag. This could make Riekling and troll scenes skip available Petite animations and resize short adult actors.
+- Recognize legacy Petite tag aliases in animation and voice metadata.
+
+### 2.19.8
+- MCM page "Integrations": new rows for Drench - Wet Skin Framework (the successor of WetFunction NG) and Afterglow 2.0.
+
+### 2.19.7
+- Restores short-adult recognition for actors whose rendered height is short because of their race, while retaining the race-relative height correction from 2.19.5.
+- Adds fPetiteMinScale = 0.8 in [Animation]: short adult actors below this floor are raised to it for the scene. Other preserved-height actors keep their height. Existing age checks are unchanged.
+- Removes the unused bDisableSceneScaling INI entry.
+- Writes settings through temporary files with previous-version backups and recovery support, and serializes game-save write tasks.
+- Keeps Wardrobe rules for plugins that are temporarily unavailable.
+- Clears transient wardrobe/guard/weapon-block state when switching saves; periodically checks loaded actors outside scenes for leftover scene transforms and knee morphs.
+- Recovers the player's stale draw block after three seconds outside a scene.
+
 ### 2.19.6
 A big step for knees and alignment: scenes on heels, kneeling and squatting now look much better than before.
 

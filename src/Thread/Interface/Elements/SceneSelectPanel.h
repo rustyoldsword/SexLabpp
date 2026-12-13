@@ -21,6 +21,8 @@ namespace Thread::Interface
             std::string author;
             std::string tags;
             std::string annotations;
+            std::string plugin;       // Dwemer: pult - registry file of the package
+            bool compatible{ true };  // Dwemer: pult - false: library scene this thread cannot play (shown greyed)
             bool isActive{ false };
             char annotBuf[256]{};
         };
@@ -36,5 +38,11 @@ namespace Thread::Interface
         float _infoCardY{ 0.0f };
 
         std::vector<int> _filteredIndices;
+
+        // Dwemer: pult - library chips (pult mode only)
+        void RenderPultChips(SceneHUD& a_hud, float a_width);
+        bool _compatibleOnly{ true };
+        int _sort{ 0 };  // 0 name, 1 package, 2 recent
+        bool _pultMode{ false };
     };
 }

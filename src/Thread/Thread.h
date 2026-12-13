@@ -69,6 +69,10 @@ namespace Thread
         static void CancelPendingAnimations(RE::TESQuest* a_linkedQst);
         static Instance* GetInstance(RE::TESQuest* a_linkedQst);
         static Instance* GetPendingInstance(RE::TESQuest* a_linkedQst);
+        // For OStim Anchor Align (SexLabRegistry.GetPositionHeights): the height each position of a_scene is animated
+        // for, a_positions in scene position order; 0 = the actor's own height. Empty when the actors are in no
+        // real-height thread (OAA then reads every position as 1.0, as without P++).
+        static std::vector<float> GetPositionHeights(const Registry::Scene* a_scene, const std::vector<RE::Actor*>& a_positions);
         static void FinalizeCenterRefSelection(RE::TESQuest* a_linkedQst);
         static void DispatchContinueSetup(RE::TESQuest* a_linkedQst, bool a_result);
         static void UpdateAnimations(float a_delta);
@@ -77,6 +81,9 @@ namespace Thread
         // scene position
         static void ReleaseActorAfterLoad(RE::Actor* a_actor);
         static void ClearActorsAfterLoad();
+        // Main thread, every frame: an actor RestoreActorsAfterLoad locked again is released when it has stayed out of
+        // every SexLab position alias for a few seconds (its thread was reset or failed before unlocking it)
+        static void SweepActorsAfterLoad(float a_delta);
 
       public:
         bool HasInstanceNiSurface() const { return GetInstanceNiSurface() != nullptr; }
@@ -195,6 +202,10 @@ namespace Thread
 
         RE::TESQuest* linkedQst;
         const bool petiteProfilesEnabled;
+        // OStim Anchor Align is active: human scenes keep the actors' real heights and OAA aligns them
+        const bool oaaRealHeights;
+        // ... and OAA reads the position heights from P++: scenes made for a height difference may play too
+        const bool oaaReadsHeights;
 
         Center center;
         std::vector<Position> positions;
@@ -230,14 +241,25 @@ namespace Thread
         };
 
         void FinalizeInstanceMake();
-        void FilterScenesByProfile();
+        void LogSceneProfile(size_t a_heightRemoved) const;
         void FilterScenesByDevices(FurniturePreference a_furniturePreference);
         SceneProfile GetSceneProfile() const;
+        // the actors' height profile, also in OAA mode (GetSceneProfile is Normal there)
+        SceneProfile ClassifySceneProfile() const;
+        // the petite profile rules: a_profile compatible and short actors in the short roles (a_heightRules)
+        std::vector<std::vector<RE::Actor*>> GetProfileAssignments(const Registry::Scene* a_scene, SceneProfile a_profile, bool a_heightRules) const;
+        bool IsShortActor(RE::Actor* a_actor) const;
         bool IsCompatibleSceneProfile(const Registry::Scene* a_scene, SceneProfile a_profile) const;
         bool ShouldPreserveActorScale(RE::Actor* a_actor) const;
+        // Human below fMinScale (stock refuses her) but above fPetiteAdultScale: admitted only by Petite Profiles
+        bool IsAdmittedOnlyByPetite(RE::Actor* a_actor) const;
         // the scene scale for a preserved petite actor below fPetiteMinScale; nullopt = keep her own height
         std::optional<float> GetPetiteFloorScale(RE::Actor* a_actor) const;
         bool HasOnlyHumanActors() const;
+        // human-only scene with OStim Anchor Align active: real heights, only scenes animated for equal heights
+        bool IsRealHeightScene() const;
+        // scenes are checked against actor heights (petite profiles, or real heights with OAA)
+        bool UsesHeightRules() const;
         std::vector<std::vector<RE::Actor*>> GetCompatibleAssignments(const Registry::Scene* a_scene) const;
         RE::Actor* InitializeReferences(const std::vector<RE::Actor*>& a_submissives);
         std::vector<Registry::ActorFragment> InitializeScenes(const SceneMapping& a_scenes, FurniturePreference a_furniturePreference);

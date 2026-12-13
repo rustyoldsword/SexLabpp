@@ -68,8 +68,10 @@ Function RemoveCumFx(Actor akTarget, int aiType)
 			removeFxType += 1
 		EndWhile
 		If (nothingListed)
-			; no type was listed, so the loop above removed nothing: still clear stray layers
+			; no type was listed, so the loop above removed nothing: still clear stray layers, and end the effect
+			; (left on, its 3 s update rescanned every overlay slot for as long as the actor swims)
 			RemoveStrayOverlays(akTarget)
+			akTarget.RemoveSpell(abCumFX)
 		EndIf
 		return
 	EndIf
@@ -359,6 +361,11 @@ Function BeginOverlay(Actor akTarget, int aiType)
 	StorageUtil.SetStringValue(akTarget, LAST_APPLIED_TEXTURE_PREFIX + aiType, texturePath)
 	StorageUtil.SetFloatValue(akTarget, APPLIED_SECONDS_PREFIX + aiType, 0.0)
 	StorageUtil.IntListAdd(akTarget, APPLIED_TEXTURE_LIST, aiType, false)
+	If (sslSystemConfig.GetSettingFlt("fCumAlpha") <= 0.0)
+		; Dwemer: invisible layers (Afterglow 2.0 sets fCumAlpha 0 and paints its own) would only take the overlay
+		; slots Afterglow needs. Counts, timers, spells and the SexLabApplyCum event stay as they are.
+		return
+	EndIf
 	String[] parts = GetFxSetAreas(akTarget, aiType, set)
 	int i = 0
 	While (i < parts.Length)

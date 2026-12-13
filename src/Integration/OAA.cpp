@@ -1,0 +1,129 @@
+#include "OAA.h"
+
+#include "UserData/Settings.h"
+
+#include <atomic>
+#include <fstream>
+#include <mutex>
+
+namespace Integration::OAA
+{
+    namespace
+    {
+        constexpr std::string_view pluginName{ "OStimAnchorAlign" };
+        constexpr const char* iniPath{ "Data/SKSE/Plugins/OStimAnchorAlign.ini" };
+
+        // Detect() runs on the thread that starts a scene, the getters on the heel update; all under this lock
+        std::mutex lock;
+        Status status{ Status::NotInstalled };
+        IniFlags flags{};
+        std::string version{};
+        std::string lastLogged{};
+        // set once, by OAA's SKSE message after load; read under the lock with the rest
+        std::atomic<bool> heightsAnnounced{ false };
+        std::atomic<bool> registryDeclaresHeights{ false };
+
+        // Packed SKSE plugin version, as CommonLib writes it
+        std::string FormatVersion(std::uint32_t a_version)
+        {
+            return std::format("{}.{}.{}", (a_version >> 24) & 0xFF, (a_version >> 16) & 0xFF, (a_version >> 4) & 0xFFF);
+        }
+
+        std::string ReadFile(const char* a_path)
+        {
+            std::ifstream file{ a_path, std::ios::binary };
+            if (!file) return {};
+            return { std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
+        }
+
+        std::string StatusLineLocked()
+        {
+            switch (status) {
+            case Status::Active:
+                return std::format("v{}, integration active: real heights, OAA aligns (heel aware: {}; {})", version, flags.heelAware ? "yes" : "no",
+                    !heightsAnnounced ? "scenes made for a height difference: off, this OAA build does not read P++ position heights" :
+                    !registryDeclaresHeights ? "scenes made for a height difference: off, the SexLabRegistry.pex in use has no GetPositionHeights (older script overrides it)" :
+                    !flags.sceneScale ? "scenes made for a height difference: off, bSceneScale = 0 in OStimAnchorAlign.ini" :
+                                        "scenes made for a height difference: on, OAA reads P++ position heights");
+            case Status::DisabledHere:
+                return std::format("v{} found, integration disabled in SexLab.ini (bOAAIntegration = 0)", version);
+            case Status::SexLabOff:
+                return std::format("v{} found, its SexLab support is off in OStimAnchorAlign.ini", version);
+            default:
+                return "Not installed";
+            }
+        }
+    }
+
+    void Detect()
+    {
+        const auto info = SKSE::GetPluginInfo(pluginName);
+        // a missing INI counts as OAA's defaults
+        const auto newFlags = info ? ParseIni(ReadFile(iniPath)) : IniFlags{};
+        std::scoped_lock l{ lock };
+        flags = newFlags;
+        version = info ? FormatVersion(info->version) : std::string{};
+        status = Decide(info != nullptr, Settings::bOAAIntegration, flags);
+        if (auto line = StatusLineLocked(); line != lastLogged) {
+            logger::info("OStim Anchor Align: {}", line);
+            lastLogged = std::move(line);
+        }
+    }
+
+    Status GetStatus()
+    {
+        std::scoped_lock l{ lock };
+        return status;
+    }
+
+    bool IsActive()
+    {
+        std::scoped_lock l{ lock };
+        return status == Status::Active;
+    }
+
+    bool HeelAware()
+    {
+        std::scoped_lock l{ lock };
+        return status == Status::Active && flags.heelAware;
+    }
+
+    void OnHeightsAnnounced()
+    {
+        if (!heightsAnnounced.exchange(true)) {
+            logger::info("OStim Anchor Align: this build reads SexLab P++ position heights (scenes made for a height difference can play).");
+        }
+    }
+
+    void CheckRegistryScript()
+    {
+        bool found = false;
+        const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> type;
+        if (vm && vm->GetScriptObjectType(RE::BSFixedString("SexLabRegistry"), type) && type) {
+            const auto funcs = type->GetGlobalFuncIter();
+            for (std::uint32_t i = 0; funcs && i < type->GetNumGlobalFuncs(); ++i) {
+                if (const auto& f = funcs[i].func; f && _stricmp(f->GetName().c_str(), "GetPositionHeights") == 0) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        registryDeclaresHeights = found;
+        if (!found) {
+            logger::warn("SexLabRegistry script without GetPositionHeights (an older SexLabRegistry.pex wins in the load order): OStim Anchor Align cannot read position heights.");
+        }
+    }
+
+    bool ReadsHeights()
+    {
+        std::scoped_lock l{ lock };
+        return Integration::OAA::ReadsHeights(status, heightsAnnounced, registryDeclaresHeights, flags);
+    }
+
+    std::string StatusLine()
+    {
+        std::scoped_lock l{ lock };
+        return StatusLineLocked();
+    }
+}

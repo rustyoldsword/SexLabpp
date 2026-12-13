@@ -168,6 +168,51 @@ namespace Thread::AdultHeight
             });
     }
 
+    // OStim Anchor Align mode, human-only scene: actors keep their real heights and OAA aligns them, so any height
+    // mix may use a scene animated for equal heights (no profile tag, no short role). A scene animated for a height
+    // difference is refused: OAA reads every P+ position as height 1.0 and would undo the intended difference.
+    // A role animated for another height (e.g. a 1.15 "big guy") is a height-difference scene as well.
+    inline constexpr float realHeightRoleTolerance{ 0.05f };
+
+    inline bool AcceptsAtRealHeight(unsigned a_mask, const std::vector<bool>& a_resolvedRoles, const std::vector<float>& a_roleScales)
+    {
+        return a_mask == 0 && !a_resolvedRoles.empty() && a_roleScales.size() == a_resolvedRoles.size() &&
+               std::ranges::none_of(a_resolvedRoles, [](bool p) { return p; }) &&
+               std::ranges::all_of(a_roleScales, [](float s) { return std::isfinite(s) && std::abs(s - 1.0f) <= realHeightRoleTolerance; });
+    }
+
+    // An OAA build that reads the position heights from P++ (SexLabRegistry.GetPositionHeights) uses each role's
+    // scale as the height it was animated for, so an untagged scene may carry any sane role scale.
+    inline constexpr float minRoleScale{ 0.2f };  // OAA ignores scene scales outside this range
+    inline constexpr float maxRoleScale{ 5.0f };
+
+    inline bool IsSaneRoleScale(float a_scale)
+    {
+        return std::isfinite(a_scale) && a_scale >= minRoleScale && a_scale <= maxRoleScale;
+    }
+
+    inline bool AcceptsWithRoleScales(unsigned a_mask, const std::vector<bool>& a_resolvedRoles, const std::vector<float>& a_roleScales)
+    {
+        return a_mask == 0 && !a_resolvedRoles.empty() && a_roleScales.size() == a_resolvedRoles.size() &&
+               std::ranges::none_of(a_resolvedRoles, [](bool p) { return p; }) && std::ranges::all_of(a_roleScales, IsSaneRoleScale);
+    }
+
+    // The height each position is animated for, handed to OAA in scene position order. ownHeight = the actor's own
+    // height: a short actor in a short role without a scale of its own is kept as she is (as P++ does without OAA).
+    inline constexpr float ownHeight{ 0.0f };
+
+    inline std::vector<float> AnimatedHeights(const std::vector<bool>& a_shortRoles, const std::vector<float>& a_roleScales, const std::vector<bool>& a_shortActors)
+    {
+        if (a_shortRoles.size() != a_roleScales.size() || a_shortRoles.size() != a_shortActors.size()) return {};
+        std::vector<float> heights;
+        for (size_t i = 0; i < a_shortRoles.size(); ++i) {
+            const auto scale = IsSaneRoleScale(a_roleScales[i]) ? a_roleScales[i] : 1.0f;
+            const bool ownScale = std::abs(scale - 1.0f) > realHeightRoleTolerance;
+            heights.push_back(a_shortRoles[i] && a_shortActors[i] && !ownScale ? ownHeight : scale);
+        }
+        return heights;
+    }
+
     inline bool MatchesAssignment(const std::vector<bool>& a_actors, const std::vector<bool>& a_roles)
     {
         if (a_actors.empty() || a_actors.size() != a_roles.size()) return false;

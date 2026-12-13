@@ -151,6 +151,11 @@ namespace Thread::Interaction::NiSurface::Geometry::Detail
             if (auto bone = FindWorldTransform(root, exclude, world); bone.owner) {
                 return bone;
             }
+            // Dwemer: stop at the reference's own 3D root. Above it is the cell's scene graph; a stale transform
+            // pointer (3D rebuilt) would otherwise scan every loaded object for every bone of every retry
+            if (root->GetUserData()) {
+                break;
+            }
         }
         return {};
     }

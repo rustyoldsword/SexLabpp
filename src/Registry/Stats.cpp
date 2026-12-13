@@ -340,13 +340,15 @@ namespace Registry::Statistics
 
     ActorStats& StatisticsData::GetStatistics(RE::Actor* a_key)
     {
-        const std::shared_lock lock{ _m };
-        auto where = _data.find(a_key->GetFormID());
-        if (where == _data.end()) {
-            _data.insert(std::make_pair(a_key->GetFormID(), ActorStats{ a_key }));
-            return _data.at(a_key->GetFormID());
+        {
+            const std::shared_lock lock{ _m };
+            if (const auto where = _data.find(a_key->GetFormID()); where != _data.end()) {
+                return where->second;
+            }
         }
-        return where->second;
+        // Dwemer: inserting needs the exclusive lock (it ran under the shared one, racing every other Papyrus thread)
+        const std::unique_lock lock{ _m };
+        return _data.try_emplace(a_key->GetFormID(), a_key).first->second;
     }
 
     ActorEncounter* StatisticsData::GetEncounter(RE::Actor* fst, RE::Actor* snd)

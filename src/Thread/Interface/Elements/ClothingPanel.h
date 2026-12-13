@@ -14,7 +14,7 @@ namespace Thread::Interface
 
       private:
         void OnSetRule(SceneHUD& a_hud, RE::Actor* a_actor, Registry::WardrobeGroup a_group, const Registry::GroupRule& a_rule);
-        void OnUndressAll(RE::Actor* a_actor);
+        void OnUndressAll(SceneHUD& a_hud, RE::Actor* a_actor);
         void OnDressAll(RE::Actor* a_actor);
         void RenderGroupRow(SceneHUD& a_hud, RE::Actor* a_actor, Registry::WardrobeGroup a_group);
 

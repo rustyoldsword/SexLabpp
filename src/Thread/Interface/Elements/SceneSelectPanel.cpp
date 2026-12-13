@@ -1,6 +1,10 @@
 #include "SceneSelectPanel.h"
 #include "Registry/Library.h"
+#include "Thread/Interface/Pult/PultState.h"  // Dwemer: pult
+#include "Thread/Interface/Pult/SceneQuery.h"
 #include "Thread/Interface/SceneHUD.h"
+
+#include <unordered_set>
 
 namespace Thread::Interface
 {
@@ -42,7 +46,7 @@ namespace Thread::Interface
                 return std::string{};
             return s.substr(lo, s.find_last_not_of(" \t\r\n") - lo + 1);
         }();
-        if (trimmed == e.annotations)
+        if (trimmed == e.annotations || !e.compatible)  // Dwemer: pult - library-only entries carry no annotations to save
             return;
         e.annotations = trimmed;
 
@@ -86,6 +90,7 @@ namespace Thread::Interface
             if (const auto* pkg = lib->GetPackageFromScene(sc)) {
                 e.packageName = pkg->GetName().c_str();
                 e.author = pkg->GetAuthor().c_str();
+                e.plugin = pkg->GetFile();
             }
             bool first = true;
             for (const auto& t : sc->tags.AsVector()) {
@@ -105,9 +110,62 @@ namespace Thread::Interface
             _entries.push_back(std::move(e));
         }
 
-        std::ranges::sort(_entries, [](const SceneEntry& a, const SceneEntry& b) {
+        // Dwemer: pult - "All scenes": library scenes for as many actors, greyed and not selectable
+        _pultMode = a_hud.IsPultMode();
+        if (_pultMode && !_compatibleOnly && active) {
+            std::unordered_set<std::string> inThread;
+            for (const auto& e : _entries)
+                inThread.insert(e.id);
+            const size_t actorCount = active->positions.size();
+            // collect first: GetPackageFromScene must not run under ForEachScene's lock
+            std::vector<const Registry::Scene*> others;
+            lib->ForEachScene([&](const Registry::Scene* sc) {
+                if (sc->positions.size() == actorCount && !inThread.contains(sc->id.c_str()))
+                    others.push_back(sc);
+                return false;
+            });
+            for (const auto* sc : others) {
+                SceneEntry e;
+                e.id = sc->id;
+                e.name = sc->name;
+                e.compatible = false;
+                if (const auto* pkg = lib->GetPackageFromScene(sc)) {
+                    e.packageName = pkg->GetName().c_str();
+                    e.author = pkg->GetAuthor().c_str();
+                    e.plugin = pkg->GetFile();
+                }
+                for (const auto& t : sc->tags.AsVector()) {
+                    if (!e.tags.empty())
+                        e.tags += ", ";
+                    e.tags += t.c_str();
+                }
+                _entries.push_back(std::move(e));
+            }
+        }
+
+        // recent = position in this thread's played history, newest first
+        std::vector<std::string> played;
+        if (_pultMode && _sort == 2) {
+            if (const auto* history = a_hud.GetPultHistory())
+                played = history->Played();
+        }
+        auto recentRank = [&](const SceneEntry& e) {
+            const auto it = std::ranges::find(played, e.id);
+            return it == played.end() ? -1 : static_cast<int>(it - played.begin());
+        };
+        const int sort = _pultMode ? _sort : 0;
+        std::ranges::stable_sort(_entries, [&](const SceneEntry& a, const SceneEntry& b) {
             if (a.isActive != b.isActive)
                 return a.isActive;
+            if (a.compatible != b.compatible)
+                return a.compatible;
+            if (sort == 1 && a.packageName != b.packageName)
+                return a.packageName < b.packageName;
+            if (sort == 2) {
+                const int ra = recentRank(a), rb = recentRank(b);
+                if (ra != rb)
+                    return ra > rb;
+            }
             return a.name < b.name;
         });
     }
@@ -126,9 +184,41 @@ namespace Thread::Interface
     {
         _filteredIndices.clear();
         const std::string_view filter{ _searchBuffer };
+        if (_pultMode) {  // Dwemer: pult - tag:/package:/plugin:/id: and -exclude
+            const auto query = Pult::SceneQuery::Parse(filter);
+            for (int i = 0; i < static_cast<int>(_entries.size()); ++i) {
+                const auto& e = _entries[i];
+                if (query.Matches({ e.id, e.name, e.packageName, e.plugin, e.author, e.tags }))
+                    _filteredIndices.push_back(i);
+            }
+            return;
+        }
         for (int i = 0; i < static_cast<int>(_entries.size()); ++i)
             if (MatchesFilter(_entries[i], filter))
                 _filteredIndices.push_back(i);
+    }
+
+    void SceneSelectPanel::RenderPultChips(SceneHUD& a_hud, float a_width)
+    {
+        static constexpr const char* kSorts[]{ "Sort: name", "Sort: package", "Sort: recent" };
+        const float gap = a_hud.GetScale().Px(4.0f);
+        const float half = (a_width - gap) * 0.5f;
+        if (UI::SelectableButton(_compatibleOnly ? "Compatible##pult_compat" : "All scenes##pult_compat", _compatibleOnly,
+                ImGuiMCP::ImGuiSelectableFlags_None, { half, 0.0f })) {
+            _compatibleOnly = !_compatibleOnly;
+            RebuildEntries(a_hud);
+            RebuildFilter();
+            _hoveredIndex = -1;
+        }
+        ImGuiMCP::SameLine(0.0f, gap);
+        if (UI::SelectableButton(kSorts[_sort], false, ImGuiMCP::ImGuiSelectableFlags_None, { half, 0.0f })) {
+            _sort = (_sort + 1) % 3;
+            RebuildEntries(a_hud);
+            RebuildFilter();
+            _hoveredIndex = -1;
+        }
+        ImGuiMCP::TextColored(UI::Theme::ToVec4(UI::Theme::Color.textMuted), "%d of %d scenes",
+            static_cast<int>(_filteredIndices.size()), static_cast<int>(_entries.size()));
     }
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -192,6 +282,8 @@ namespace Thread::Interface
 
             if (e.isActive)
                 ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, UI::Theme::Color.accent);
+            else if (!e.compatible)  // Dwemer: pult - library scene this thread cannot play
+                ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, IM_COL32(111, 103, 92, 255));
             else
                 ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, UI::Theme::ToVec4(UI::Theme::Color.textSecondary));
 
@@ -202,7 +294,9 @@ namespace Thread::Interface
 
             if (ImGuiMCP::IsItemHovered())
                 hoveredRowIndex = i;
-            if (clicked && !e.isActive)
+            if (!e.compatible && ImGuiMCP::IsItemHovered())
+                ImGuiMCP::SetTooltip("Incompatible with this scene's actors");
+            if (clicked && !e.isActive && e.compatible)
                 selectedScene = e.id;
             ImGuiMCP::PopID();
         }
@@ -228,8 +322,13 @@ namespace Thread::Interface
         ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, UI::Theme::ToVec4(UI::Theme::Color.textSecondary));
         SetWindowFontSize(scale.TextPx(UI::Theme::FontSize.caption));
 
+        if (_pultMode) {  // Dwemer: pult
+            ImGuiMCP::SetCursorPosX(panelPadding);
+            RenderPultChips(a_hud, searchAreaW);
+            ImGuiMCP::SetCursorPosX(panelPadding);
+        }
         ImGuiMCP::SetNextItemWidth(searchAreaW);
-        if (ImGuiMCP::InputTextWithHint("##slpp_smmSearch", "Tag or scene name...",
+        if (ImGuiMCP::InputTextWithHint("##slpp_smmSearch", _pultMode ? "tag: package: plugin: id:  -exclude" : "Tag or scene name...",
                 _searchBuffer, sizeof(_searchBuffer))) {
             RebuildFilter();
             _hoveredIndex = -1;
