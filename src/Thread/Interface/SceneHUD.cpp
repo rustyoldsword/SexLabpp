@@ -9,6 +9,7 @@
 #include "Elements/ThreadConfigPanel.h"
 #include "Elements/DebugNodeDraw.h"
 #include "Registry/Util/LegDebug.h"
+#include "Menu/MenuShell.h"  // Dwemer: menu
 #include "Pult/PultStyle.h"  // Dwemer: pult
 #include "Pult/ScenePult.h"
 #include "Pult/VialsOverlay.h"
@@ -102,6 +103,7 @@ namespace Thread::Interface
             _pultThread = a_quest;
             _pultScript = _threadScript;
             _pultEnabled = Settings::bPatchScenePult;
+            _pultKeys = _pultEnabled;  // Dwemer: menu - EnableHotkeys gives Papyrus the same value (_bPultScene)
         }
         _window.SetBlocksInput(false);
         _window.Open();
@@ -152,6 +154,7 @@ namespace Thread::Interface
         _pultThread = nullptr;
         _pultScript = nullptr;
         _pultEnabled = false;
+        _pultKeys = false;  // Dwemer: menu
         _pultMenuOpen = false;
         _menuGaveFocus = false;
     }
@@ -288,6 +291,66 @@ namespace Thread::Interface
         }
     }
 
+    // Dwemer: menu - answer of sslThreadController.SLPP_SetPultScene: Papyrus has switched its keys over.
+    namespace
+    {
+        class PultSceneSetCallback final : public RE::BSScript::IStackCallbackFunctor
+        {
+          public:
+            PultSceneSetCallback(RE::TESQuest* a_quest, bool a_on) : quest(a_quest), on(a_on) {}
+            void operator()(RE::BSScript::Variable) override { SceneHUD::GetSingleton().OnPultSceneSet(quest, on); }
+            void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+          private:
+            RE::TESQuest* quest;
+            bool on;
+        };
+    }
+
+    // Dwemer: menu - one lock for the whole switch, so a frame sees either the pult or the stock HUD, never a mix.
+    void SceneHUD::SetPultEnabledLive(bool a_on)
+    {
+        const auto uiLock = LockUI();
+        _pult.CancelClassicAsk();
+        if (!_pultThread || _pultEnabled == a_on)
+            return;  // no scene shown: the next one reads the setting
+        auto* instance = Instance::GetInstance(_pultThread);
+        if (!instance || !instance->GetThreadProperty<bool>("VarUI_HasPlayer") || !_pultScript) {
+            _pultEnabled = a_on;  // an NPC scene never has the pult; keep the value for a reopen of this thread
+            _pultKeys = false;    // Papyrus never hands an NPC scene's keys over
+            return;
+        }
+        // 1. out of mouse mode, as the focus key back would do (Papyrus catches up in SLPP_SetPultScene)
+        if (_focused)
+            SetFocus(false);
+        SetTextInput(false);
+        // 2. the hide key turned Skyrim's HUD off: give it back (the stock hide key closes the HUD instead)
+        if (_pultHidden)
+            SetPultHidden(false);
+        CloseAllPanels();
+        // 3. the render path; the HUD window stays open. A frozen or muted scene has no pult left to undo it.
+        // Taken from the pult's own thread: the HUD may be closed (MoveScene) with _linkedThread null.
+        if (!a_on)
+            _pult.OnSwitchedOff(*instance, _pultThread, _callback);
+        _pultEnabled = a_on;
+        // 4. the keys: off - we let go at once and Papyrus takes them when its call ran; on - we take them only then
+        if (!a_on)
+            _pultKeys = false;
+        Script::CallbackPtr done{ new PultSceneSetCallback(_pultThread, a_on) };
+        if (!Script::DispatchMethodCall(_pultScript, "SLPP_SetPultScene", done, bool{ a_on }))
+            logger::error("SceneHUD: SLPP_SetPultScene({}) was not dispatched", a_on);
+        logger::info("SceneHUD: scene pult switched {} in the running scene", a_on ? "on" : "off");
+    }
+
+    void SceneHUD::OnPultSceneSet(RE::TESQuest* a_quest, bool a_on)
+    {
+        const auto uiLock = LockUI();
+        if (a_quest != _pultThread || _pultEnabled != a_on)
+            return;  // the thread ended or the switch flipped again meanwhile
+        _pultKeys = a_on;
+        logger::info("SceneHUD: Papyrus switched the scene keys to the {}", a_on ? "pult" : "stock HUD");
+    }
+
     // Dwemer: pult
     void SceneHUD::OnThreadEnded(RE::TESQuest* a_quest)
     {
@@ -303,6 +366,7 @@ namespace Thread::Interface
     {
         auto* ui = RE::UI::GetSingleton();
         if (a_hidden) {
+            _pult.CancelClassicAsk();  // Dwemer: menu - a question hidden with the pult is a No
             if (_focused && _pultScript)  // leave mouse mode first, the controller keeps its state in step
                 Script::DispatchMethodCall(_pultScript, "ToggleFocusSceneHUD", _callback, -1);
             if (ui && ui->IsShowingMenus()) {
@@ -341,8 +405,10 @@ namespace Thread::Interface
 
     void SceneHUD::OnPultKey(std::uint32_t a_code)
     {
+        if (OnClassicMenuKey(a_code))  // Dwemer: menu - the menu key with the stock HUD
+            return;
         // Papyrus leaves these two keys to us in a pult scene (sslThreadController.OnKeyDown, _bPultScene)
-        if (!_pultEnabled || !_pultThread || !_pultScript || RE::UI::GetSingleton()->GameIsPaused())
+        if (!_pultKeys || !_pultThread || !_pultScript || RE::UI::GetSingleton()->GameIsPaused())  // Dwemer: menu - key owner
             return;
         // Papyrus hands these keys over only in a player scene (_bPultScene = setting && HasPlayer); in an NPC scene
         // under thread control the stock keys stay with Papyrus, or each press would toggle twice
@@ -358,6 +424,34 @@ namespace Thread::Interface
             // in camera mode the stock global hotkey does this; in mouse mode Papyrus never sees the key
             Script::DispatchStaticCall("SexLabUtil", "ToggleFreeCamera", _callback, -1);
         }
+    }
+
+    // Dwemer: menu - with the pult off, the pult's "Open SexLab P+ menu" key opens the stock menu: it does what the stock
+    // focus key does (the stock menu is shown while the HUD has the mouse). Papyrus never registers iPultMenu
+    // (sslThreadController.RegisterHotkeys), so this is its only handler; a key that is also a stock scene key is left
+    // to Papyrus, which already acts on it. The pult itself (IsPultMode) keeps its own handling in OnPultKey.
+    bool SceneHUD::OnClassicMenuKey(std::uint32_t a_code)
+    {
+        if (Settings::iPultMenu <= 0 || a_code != static_cast<std::uint32_t>(Settings::iPultMenu))
+            return false;
+        // every stock scene key sslThreadController.RegisterHotkeys registers: Papyrus already acts on it
+        for (const auto stock : { Settings::iToggleSceneHUD, Settings::iFocusSceneHUD, Settings::iToggleSceneGraph,
+                 Settings::iKeyAdvance, Settings::iKeyEnd, Settings::iGameRaiseEnjKey, Settings::iGameHoldbackKey,
+                 Settings::iChangeAnimation, Settings::iMoveScene, Settings::iTargetActor }) {
+            if (Settings::iPultMenu == stock)
+                return false;
+        }
+        if (Menu::MenuShell::GetSingleton().Open())
+            return false;  // a key pressed in our settings menu (a key capture too) is not meant for the HUD behind it
+        if (!_elements || !_linkedThread || !_threadScript || IsPultMode())
+            return false;  // no stock HUD open (closed by its hide key, or no scene), or the pult shows
+        if (RE::UI::GetSingleton()->GameIsPaused())
+            return false;  // as the stock key: Papyrus ignores keys in menu mode
+        auto* instance = GetThreadInstance();
+        if (!instance || !instance->GetThreadProperty<bool>("VarUI_HasPlayer"))
+            return false;  // an NPC scene: the stock keys only
+        Script::DispatchMethodCall(_threadScript, "ToggleFocusSceneHUD", _callback, 0);
+        return true;
     }
 
     bool SceneHUD::IsPultMode() const

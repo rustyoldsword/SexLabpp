@@ -104,6 +104,28 @@ Function RegisterHotkeys()
 	EndIf
 EndFunction
 
+; Dwemer: menu - the scene pult switched on/off in this running scene (SKSE menu, or the pult's classic-interface
+; button). The DLL has already swapped the HUD and left mouse mode; here the keys follow: the pult's own keys stop or
+; start and the focus/hide keys go to the stock code or to the DLL. Only the key registration of the
+; DisableHotkeys/EnableHotkeys pair is redone - those two would also close and reopen the HUD and reset free camera.
+Function SLPP_SetPultScene(bool abOn)
+	If (!HasPlayer)
+		return
+	EndIf
+	If (_bFocusedSceneHUD && _bOpenedSceneHUD)	; mouse mode as Papyrus saw it: unpause if the stock focus paused
+		ToggleFocusSceneHUD(-1)
+	EndIf
+	UnregisterHotkeys()
+	_bPultScene = abOn
+	RegisterHotkeys()
+	; the pult is always on screen (its hide key is the DLL's); a HUD closed with the stock hide key comes back.
+	; _bFocusedSceneHUD with the HUD closed is MoveScene's key block: the HUD comes back when the move ends.
+	If (abOn && !_bOpenedSceneHUD && !_bFocusedSceneHUD)
+		ToggleVisibilitySceneHUD(1)
+	EndIf
+	Log("SLPP_SetPultScene: pult " + abOn)
+EndFunction
+
 Function UnregisterHotkeys()
 	int i = 0
 	While (i < Hotkeys.Length)

@@ -19,6 +19,8 @@ INI_SETTING(bDeviceSceneFilter, true, "Devices")
 INI_SETTING(bDevicePreferBound, true, "Devices")
 
 INI_SETTING(bOAAIntegration, true, "Integrations")
+// Dwemer: with Dragonborn ReVoiced loaded, NPCs cannot start dialogue with the player during her SexLab scene
+INI_SETTING(bBlockDialogueInSceneWithDBReV, true, "Integrations")
 
 INI_SETTING(bHeelCompensation, true, "Heels")
 INI_SETTING(bHeelStandingScale, true, "Heels")

@@ -7,6 +7,13 @@
 #include <string>
 #include <vector>
 
+#include "Util/Script.h"  // Dwemer: menu
+
+namespace Thread
+{
+    class Instance;
+}
+
 namespace Thread::Interface
 {
     class SceneHUD;
@@ -39,12 +46,23 @@ namespace Thread::Interface::Pult
         [[nodiscard]] bool KeepsHeels() const { return _clothing.KeepHeels(); }
         void SetTarget(RE::Actor* a_actor) { _target = a_actor ? a_actor->GetHandle() : RE::ActorHandle{}; }  // a handle: survives the actor unloading
         [[nodiscard]] const SceneHistory& History() const { return _history; }
+        // Dwemer: menu - the pult is switched off in a running scene: undo what only the pult can undo (Freeze, Mute).
+        // Works on the pult's thread directly, whether or not the HUD is linked to it right now.
+        void OnSwitchedOff(Instance& a_inst, RE::TESQuest* a_thread, const Script::CallbackPtr& a_callback);
+        // Dwemer: menu - the "classic interface" question is dropped (counts as No); closed on its next draw.
+        void CancelClassicAsk() { _askClassic = false; _askClassicOpen = false; }
 
       private:
+        void RenderFull(SceneHUD& a_hud);
         void RenderCollapsed(SceneHUD& a_hud);
+        // Dwemer: menu - the Yes/No question of the classic-interface button (header and folded line).
+        void RenderClassicAsk(SceneHUD& a_hud);
+        void AskClassic() { _askClassic = true; _askClassicOpen = true; }
         // Window placement shared by both looks: the bottom-left corner stays put when the height changes.
         void PlaceWindow(float a_width, float a_height);
         void ApplySpeed(SceneHUD& a_hud, const FreezeState::Apply& a_apply);
+        static void ApplySpeed(Instance& a_inst, RE::TESQuest* a_thread, const Script::CallbackPtr& a_callback,
+            const FreezeState::Apply& a_apply);  // Dwemer: menu
         void StepSpeed(SceneHUD& a_hud, int a_direction);
         void ToggleFreeze(SceneHUD& a_hud);
         void Climax(SceneHUD& a_hud);
@@ -59,6 +77,8 @@ namespace Thread::Interface::Pult
         RE::ActorHandle _target{};
         std::string _lastSceneId;
         float _lastHeight{ 0.0f };  // window height drawn last frame (bottom anchor)
+        bool _askClassic{ false };      // Dwemer: menu - the question is wanted on screen
+        bool _askClassicOpen{ false };  // OpenPopup still to be called for it
         std::mutex _queueLock;
         std::vector<PultAction> _queue;
     };

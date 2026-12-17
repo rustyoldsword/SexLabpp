@@ -1,9 +1,39 @@
-# SexLab P++ Dwemer's Edition 2.19.11 (for SexLab P+ 2.19.0)
+# SexLab P++ Dwemer's Edition 2.19.12 (for SexLab P+ 2.19.0)
 
-A patch package for **SexLab P+ 2.19.0**. Each patch can be switched off in the SexLab MCM; with every switch off,
+A patch package for **SexLab P+ 2.19.0**. Each patch can be switched off in the SexLab P++ settings menu; with every switch off,
 SexLab P+ runs its own stock code.
 
-## MCM page "Dwemer Patches"
+## Settings menu
+The SexLab P++ settings live in **SKSE Menu Framework**, not in the SkyUI MCM. Open the framework window (its toggle key,
+F1 by default) and pick the section **SexLab P++**. It has one page for each of the old MCM pages, in this order:
+Scenes, Enjoyment, Matchmaker, Sound and voices, Stripping, Animations, Expressions, Hotkeys, Dwemer Patches,
+Sex Diary (Sex Journal for a male player) and Maintenance.
+
+- Every page has a search box over all settings (a hit names Page > Card > Row; click it to jump there), and,
+  except on Animations, Sex Diary and Maintenance, a "Reset page" button that sets that page back to the defaults. Reset never touches your data (scene on/off states,
+  voices, expressions, strip rules, statistics).
+- Every setting keeps its name, range and place in `SKSE\SexLab\Settings.yaml`; hotkeys keep their key codes. An old save
+  and an old Settings.yaml work unchanged.
+- The Dwemer Patches page starts with the **Scene pult** card (the master switch, on by default) and a "Connected" line
+  that lists the mods P++ works with (the old Integrations page).
+- The pult has a "classic interface" button next to Collapse. It asks Yes/No, turns the pult off and gives you the stock
+  SexLab P+ scene interface at once, in the running scene. To get the pult back: SKSE Menu Framework > SexLab P++ >
+  Dwemer Patches > "Use the scene pult".
+- The settings are not available while SexLab is still initialising (the first seconds of a new game); the pages say so.
+
+**The SkyUI MCM hides itself.** When the menu is active, the SexLab entry disappears from the SkyUI (and MCM Unlocked)
+list on every game load, also on a save made before this version. The script and quest behind it stay, so mods that read
+`SexLab.Config` keep working. Without SKSE Menu Framework (or with a version that is too old) the menu is not registered
+and the MCM stays in the list. If you remove SKSE Menu Framework later, the MCM comes back by itself a few seconds after
+the next load of a save (SkyUI registers it again). If it does not, open the console and type
+`setstage SKI_ConfigManagerInstance 1`.
+
+Older P+ variants that ship their own `sslConfigMenu.pex` (SexLab Framework PPLUS V2.19.0, SexLabFrameworkAE, Patches
+(Modular), Native Gender and Voice) bring the old MCM back if they are enabled above P++. Keep them below it or off.
+
+The tables below describe the switches; they are on the **Dwemer Patches** page of the settings menu.
+
+## Dwemer Patches page (switches)
 | Switch | What it does |
 |---|---|
 | Petite Profiles | Short adult actors take part in scenes and get scenes and roles made for their height. Normal-height actors never take a short role |
@@ -14,12 +44,16 @@ SexLab P+ runs its own stock code.
 | TNG gender | Female-bodied actors with a TNG schlong are treated as male (or as futa, if you choose) |
 | Voice sex sync | Voices follow the body sex, also for the player after RaceMenu |
 
-Two more switches have no MCM control and are on by default: `bPatchStanceGuard` and `bPatchTiltGuard` in
-`SKSE\SexLab\Settings.yaml`. With a switch off, that guard only writes to the log (`SexLabUtil.log`, lines that
-start with `Stance` and `Tilt`).
+Two more switches are on the Dwemer Patches page ("Stance guard" = `bPatchStanceGuard`, "Tilt guard" =
+`bPatchTiltGuard`, also in `SKSE\SexLab\Settings.yaml`) and are on by default.
+- Stance guard off: the weapon-state drift during a scene is not reverted (the log only notes the state change), a draw stuck without a ready
+  graph after a scene is not resynced, and a weapon-draw block left after the scene is not lifted; the last two are
+  only written to the log as warnings (`SexLabUtil.log`, lines that start with `Stance guard`).
+- Tilt guard off: a body node left rotated after a scene is not straightened; only a warning is written to the log
+  (line `Tilt guard off: ...`).
 
 ## Scene pult
-Switch: "Scene pult" on the Dwemer Patches page (`bPatchScenePult`, on by default). Needs SKSE Menu Framework.
+Switch: "Use the scene pult" on the Dwemer Patches page (`bPatchScenePult`, on by default). Needs SKSE Menu Framework.
 
 In every scene with the player a compact panel stays on screen (bottom left, in the active SKSE Menu Framework theme).
 The game is never paused.
@@ -28,13 +62,13 @@ The game is never paused.
 |---|---|
 | Right Alt (the stock "focus scene HUD" key) | Switches between the mouse and the camera; the scene keeps playing |
 | `/` (the stock "toggle scene HUD" key) | Hides the scene UI and Skyrim's HUD; press again to bring both back |
-| Enter (`iPultMenu`) or the Settings button | Opens the stock SexLab scene menu |
+| Enter (`iPultMenu`) or the Settings button | Opens the stock SexLab scene menu (with the pult off, Enter still opens it, like Right Alt) |
 | Stage row | Stage arrows and a stage strip |
 | Scene row | Previous scene, Browse, next scene |
 | Speed row | 0.5x - 1.5x presets |
 | Action row | Freeze (stops the animation and auto-advance), Mute SFX, Climax (selected partner), Alignment, Swap roles, free camera, End |
 | Outfit row | Undress / Dress for him and for her (female and futa), Keep heels lock (on by default) |
-| Footer | Size -/+ (also the MCM slider "Pult size"), collapse to one line |
+| Footer | Size -/+ (also the menu slider "Pult size"), collapse to one line |
 
 Browse: type to search by name, tag or author, or use `tag:`, `package:`, `plugin:`, `id:` and a leading `-` to exclude.
 "Compatible" lists the scenes that fit the actors, "All" also shows the others greyed out. Sort by name, package or
@@ -65,8 +99,8 @@ P++ DE switches to real heights by itself:
 - Scenes with creatures work as before.
 - Recommended in `OStimAnchorAlign.ini`: `[General] bRestoreHeels = 0`. Lowering `fMinScale` in SexLab.ini is not
   needed here: short adults are allowed.
-- To switch it off: `SKSE\Plugins\SexLab.ini`, `[Integrations] bOAAIntegration = 0`. The Integrations page shows whether
-  it is active.
+- To switch it off: `SKSE\Plugins\SexLab.ini`, `[Integrations] bOAAIntegration = 0`. The Connected line on the Dwemer
+  Patches page of the settings menu shows whether it is active.
 - For aligner authors: `float[] SexLabRegistry.GetPositionHeights(String asID, Actor[] akPositions)` returns the height
   each position is animated for (0 = the actor's own height). An SKSE plugin named "OStimAnchorAlign" that reads it
   sends message type `0x534C4831` to "SexLabUtil" after load.
@@ -75,36 +109,59 @@ P++ DE switches to real heights by itself:
 3D CumFX uses the left and right mouse buttons in the free camera and first person. P++ reads `3DCumFX.ini` and leaves
 those keys to it, so one click no longer also counts as a SexLab enjoyment key.
 
-## MCM page "Integrations"
-A read-only list of the mods this build works with and whether each is active. Highlight a row to see details.
+## Dragonborn ReVoiced
+With Dragonborn ReVoiced installed, an NPC who starts a conversation with you while you are in a SexLab scene could
+leave your character unable to move after the scene (even after loading that save). When P++ finds Dragonborn
+ReVoiced, NPCs cannot start a conversation with you during a scene; they greet you once it is over. Without Dragonborn
+ReVoiced nothing changes. Switch: `[Integrations] bBlockDialogueInSceneWithDBReV` in SexLab.ini (on by default).
+
+## Integrations list
+Shown at the top of the Dwemer Patches page ("Connected", unfold it for all rows): the mods this build works with and
+whether each is active, with details.
 
 ## Installation
 Install SexLab P+ 2.19.0 first, then install this package with a mod manager and let it overwrite SexLab P+.
 Start a new game.
 
-Requirements: SKSE, SexLab P+ 2.19.0, SKSE Menu Framework (scene HUD), RaceMenu (Heels Compensation and knee morphs),
+Requirements: SKSE, SexLab P+ 2.19.0, SKSE Menu Framework (scene HUD and the settings menu; without it the SkyUI MCM stays), RaceMenu (Heels Compensation and knee morphs),
 XPMSSE (knee and ankle joints).
 Optional: Devious Devices NG (scene filter), OStim Anchor Align (real heights). Recommended: Better Deformation with `NPC L Calf [LClf]` and
 `NPC R Calf [RClf]` set to 1.0 in `BetterDeformation.json`, which keeps the front of a bent knee round.
 
 ## Changelog
+### 2.19.12
+
+New: SexLab P++ settings menu (SKSE Menu Framework > SexLab P++)
+- All SexLab settings move from the SkyUI MCM into SKSE Menu Framework: 11 pages (Scenes, Enjoyment, Matchmaker, Sound and voices, Stripping, Animations, Expressions, Hotkeys, Dwemer Patches, Sex Diary, Maintenance), a search box over every setting and a "Reset page" button.
+- Settings keep their names and places in `SKSE\SexLab\Settings.yaml`, hotkeys keep their key codes: an old save and an old Settings.yaml work unchanged.
+- The SkyUI MCM entry of SexLab hides itself while the menu is active. Without SKSE Menu Framework the MCM stays; if you remove the framework later, the MCM comes back on the next load.
+- The old Integrations page is now the "Connected" line at the top of the Dwemer Patches page (unfold it for all rows). New rows: SKSE Menu Framework, PapyrusUtil, MfgFix NG, Procedural Penis Animations, The New Gentleman, XPMSSE and more.
+- Stance guard and Tilt guard got their own switches on the Dwemer Patches page.
+
+New: classic interface
+- The pult has a "classic interface" button next to Collapse: Yes turns the pult off and gives you the stock SexLab P+ scene interface at once, in the running scene. To get the pult back: Dwemer Patches > "Use the scene pult".
+- With the pult off, Enter still opens the stock scene menu, like Right Alt (not while the settings menu is open, and not when Enter is a stock SexLab key).
+
+New: Dragonborn ReVoiced
+- An NPC who started a conversation with you during a SexLab scene could leave your character unable to move after the scene, even after loading that save. With Dragonborn ReVoiced installed, NPCs can no longer start a conversation with you during a scene; they greet you once it is over. Without Dragonborn ReVoiced nothing changes. Switch: `[Integrations] bBlockDialogueInSceneWithDBReV` in SexLab.ini (on by default).
+
 ### 2.19.11
 
-New: scene pult (MCM > SexLab > Dwemer Patches > "Scene pult", on by default)
+New: scene pult (settings menu: SKSE Menu Framework > SexLab P++ > Dwemer Patches > "Use the scene pult", on by default)
 - A compact control panel stays on screen in every scene with the player, drawn with SKSE Menu Framework in its active theme. No Prisma UI needed, no scripts of other mods replaced.
 - The game is never paused: Right Alt switches between the mouse and the camera while the scene keeps playing; `/` hides the scene UI together with Skyrim's HUD.
 - Stage arrows and a stage strip; previous scene, Browse and next scene; speed presets 0.5x-1.5x; Freeze (stops the animation and auto-advance), Mute SFX, Climax, Alignment, Swap roles, free camera and End.
 - Undress / Dress for the male and for the female/futa actors, and a Keep heels lock (on by default) that keeps high heels on through Undress, also in the Clothing tab.
 - Browse: type to search by name, or use `tag:`, `package:`, `plugin:`, `id:` and `-` to exclude; Compatible / All scenes; sort by name, package or recently played; scene count.
 - Liquid enjoyment vials, one per actor, replace the stock bars; click a vial to pick the partner, drag to move them.
-- Size -/+ (also an MCM slider), collapse to one line, Enter opens the stock SexLab menu. Optional hotkeys for Browse, Freeze, Speed up/down and Climax (unassigned by default).
+- Size -/+ (also the settings menu's "Pult size"), collapse to one line, Enter opens the stock SexLab menu. Optional hotkeys for Browse, Freeze, Speed up/down and Climax (unassigned by default).
 - With "game required on high enjoyment" on, the enjoyment game does not run in pult scenes (it lives in the stock bars), so the player's enjoyment is no longer held at 80 there; the raise key works as below 80.
 - Switch it off to get the stock SexLab P+ 2.19 scene HUD back.
 
 New: OStim Anchor Align integration
 - With OStim Anchor Align installed and its SexLab support on, human scenes are no longer scaled: every actor keeps her own height and OStim Anchor Align lines up hips, mouths and hands. Short adults get ordinary scenes, even without Petite animation packs.
 - Scenes made for a height difference (Petite, petite male smf/msmf/smsmf/smff, scaled roles) need an OStim Anchor Align that reads the position heights from P++ (new `SexLabRegistry.GetPositionHeights`). The current OStim Anchor Align 0.10.3 does not, so with it those scenes are not used.
-- P++ still decides whether the heel lift stays (standing) or goes (kneeling, lying, sitting). Switch: `[Integrations] bOAAIntegration` in SexLab.ini; the Integrations page shows the state.
+- P++ still decides whether the heel lift stays (standing) or goes (kneeling, lying, sitting). Switch: `[Integrations] bOAAIntegration` in SexLab.ini; the Connected line on the Dwemer Patches page shows the state.
 - The heel fit is solved again only when the shoes or the actor's scale change, and offsets other plugins write into the "NPC" node are no longer undone.
 
 Fixed
@@ -115,12 +172,12 @@ Fixed
 - Interactions: the mouth is found again on heads without a "Mouth" mesh (custom races), so oral, licking and kissing are detected there. A missing penis mesh is no longer searched for every second.
 - Devious Devices: a chastity belt or closed suit allows every scene that needs no crotch (boobjob, footjob, kissing, spanking, lead-ins). A gentle scene is never swapped for a forced one.
 - Afterglow 2.0: SexLab's invisible cum layers no longer take the overlay slots Afterglow paints into; swimming actors are no longer scanned every three seconds.
-- MCM Sex Diary: "Reset statistics" works (it was never connected upstream). `NameAllInteractions` names the interaction types in their real order.
+- Sex Diary (settings menu): "Reset statistics" works (it was never connected upstream). `NameAllInteractions` names the interaction types in their real order.
 - Settings files: a deleted settings file stays deleted (it used to come back from its `.bak`); a damaged file is restored from its backup.
 - CumFx: a config whose texture folder is not installed (the UBE config without UBE textures) is skipped quietly.
 - 3D CumFX: SexLab's enjoyment keys leave the mouse buttons to 3D CumFX in the free camera and first person, so one click no longer does both.
 - Scene UI: it can no longer be drawn while its scene is being freed (a possible crash at scene end or on a quick reset); hiding it no longer hides the pause menu or the console.
-- With Heels Compensation or the stance guard switched off, nothing of theirs runs any more (switch off = stock).
+- With Heels Compensation or the stance guard switched off, nothing of theirs acts any more (the stance and tilt guards then only write to the log; switch off = stock).
 
 ### 2.19.10
 

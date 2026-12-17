@@ -33,6 +33,7 @@ namespace Thread::Interface::Pult
         inline constexpr const char* sliders = "\xEF\x87\x9E";       // U+F1DE
         inline constexpr const char* minus = "\xEF\x81\xA8";         // U+F068
         inline constexpr const char* plus = "\xEF\x81\xA7";          // U+F067
+        inline constexpr const char* windowRestore = "\xEF\x8B\x92";  // U+F2D2  Dwemer: menu - classic interface
     }
 
     // What a button shows: up to two icons, then text.

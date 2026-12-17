@@ -1,5 +1,7 @@
 #include "ScenePult.h"
 
+#include "Menu/KeyNames.h"  // Dwemer: menu
+#include "Menu/PultSwitch.h"  // Dwemer: menu
 #include "Registry/Library.h"
 #include "Thread/Interface/Pult/PultLayout.h"
 #include "Thread/Interface/Pult/PultWidgets.h"
@@ -69,72 +71,18 @@ namespace Thread::Interface::Pult
             return texture;
         }
 
+        constexpr const char* kClassicTip = "Switch to the classic SexLab P+ interface";  // Dwemer: menu
+
         constexpr auto kWindowFlags = ImGuiMCP::ImGuiWindowFlags_NoTitleBar | ImGuiMCP::ImGuiWindowFlags_NoResize |
                                       ImGuiMCP::ImGuiWindowFlags_NoScrollbar | ImGuiMCP::ImGuiWindowFlags_NoScrollWithMouse |
                                       ImGuiMCP::ImGuiWindowFlags_NoCollapse | ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing |
                                       ImGuiMCP::ImGuiWindowFlags_NoNav | ImGuiMCP::ImGuiWindowFlags_NoSavedSettings;
 
+        // Dwemer: menu — shared key table (src/Menu/KeyNames.h); "the key" is the pult's wording for an unbound/unknown code
         const char* KeyNameOf(std::uint32_t a_code)
         {
-            switch (a_code) {
-            case 0xB8:
-                return "Right Alt";
-            case 0x38:
-                return "Left Alt";
-            case 0x1D:
-                return "Left Ctrl";
-            case 0x9D:
-                return "Right Ctrl";
-            case 0x1C:
-                return "Enter";
-            case 0x9C:
-                return "Num Enter";
-            case 0x2A:
-                return "Left Shift";
-            case 0x36:
-                return "Right Shift";
-            case 0x0F:
-                return "Tab";
-            case 0x29:
-                return "~";
-            case 0x2B:
-                return "\\";
-            case 0x35:
-                return "/";
-            case 0x39:
-                return "Space";
-            case 0x3A:
-                return "Caps Lock";
-            case 0xC7:
-                return "Home";
-            case 0xCF:
-                return "End";
-            case 0xC9:
-                return "Page Up";
-            case 0xD1:
-                return "Page Down";
-            case 0xD2:
-                return "Insert";
-            case 0xD3:
-                return "Delete";
-            default:
-                break;
-            }
-            // letters, digits and function keys by their DirectInput scan codes
-            static constexpr std::pair<int, const char*> kKeys[]{
-                { 0x10, "Q" }, { 0x11, "W" }, { 0x12, "E" }, { 0x13, "R" }, { 0x14, "T" }, { 0x15, "Y" }, { 0x16, "U" },
-                { 0x17, "I" }, { 0x18, "O" }, { 0x19, "P" }, { 0x1E, "A" }, { 0x1F, "S" }, { 0x20, "D" }, { 0x21, "F" },
-                { 0x22, "G" }, { 0x23, "H" }, { 0x24, "J" }, { 0x25, "K" }, { 0x26, "L" }, { 0x2C, "Z" }, { 0x2D, "X" },
-                { 0x2E, "C" }, { 0x2F, "V" }, { 0x30, "B" }, { 0x31, "N" }, { 0x32, "M" }, { 0x02, "1" }, { 0x03, "2" },
-                { 0x04, "3" }, { 0x05, "4" }, { 0x06, "5" }, { 0x07, "6" }, { 0x08, "7" }, { 0x09, "8" }, { 0x0A, "9" },
-                { 0x0B, "0" }, { 0x3B, "F1" }, { 0x3C, "F2" }, { 0x3D, "F3" }, { 0x3E, "F4" }, { 0x3F, "F5" }, { 0x40, "F6" },
-                { 0x41, "F7" }, { 0x42, "F8" }, { 0x43, "F9" }, { 0x44, "F10" }, { 0x57, "F11" }, { 0x58, "F12" }
-            };
-            for (const auto& [code, name] : kKeys) {
-                if (code == static_cast<int>(a_code))
-                    return name;
-            }
-            return "the key";
+            const char* name = Menu::KeyName(static_cast<std::int32_t>(a_code));
+            return name ? name : "the key";
         }
 
         const char* SceneName(Instance* a_inst)
@@ -185,6 +133,7 @@ namespace Thread::Interface::Pult
 
     void ScenePult::Reset()
     {
+        CancelClassicAsk();  // Dwemer: menu - a new thread or a load never inherits the question
         _freeze.Reset();
         _history.Reset();
         _clothing.Reset();
@@ -200,11 +149,17 @@ namespace Thread::Interface::Pult
         auto* inst = a_hud.GetThreadInstance();
         if (!inst)
             return;
-        inst->SetAnimationPlaybackSpeed(a_apply.speed);
-        Script::DispatchMethodCall(Script::GetScriptObject(a_hud.GetLinkedThread(), "sslThreadModel"),
-            "UpdateBaseSpeed", a_hud.GetCallback(), static_cast<float>(a_apply.speed));
+        ApplySpeed(*inst, a_hud.GetLinkedThread(), a_hud.GetCallback(), a_apply);
+    }
+
+    void ScenePult::ApplySpeed(Instance& a_inst, RE::TESQuest* a_thread, const Script::CallbackPtr& a_callback,
+        const FreezeState::Apply& a_apply)
+    {
+        a_inst.SetAnimationPlaybackSpeed(a_apply.speed);
+        Script::DispatchMethodCall(Script::GetScriptObject(a_thread, "sslThreadModel"),
+            "UpdateBaseSpeed", a_callback, static_cast<float>(a_apply.speed));
         if (a_apply.autoAdvance.has_value())
-            inst->SetThreadProperty<bool>("AutoAdvance", *a_apply.autoAdvance);
+            a_inst.SetThreadProperty<bool>("AutoAdvance", *a_apply.autoAdvance);
     }
 
     void ScenePult::StepSpeed(SceneHUD& a_hud, int a_direction)
@@ -310,10 +265,90 @@ namespace Thread::Interface::Pult
         for (const auto action : queued)
             OnHotkey(a_hud, action);
 
-        if (Settings::bPultCollapsed) {
+        if (Settings::bPultCollapsed)
             RenderCollapsed(a_hud);
-            return;
+        else
+            RenderFull(a_hud);
+        RenderClassicAsk(a_hud);  // Dwemer: menu
+    }
+
+    // Dwemer: menu
+    void ScenePult::OnSwitchedOff(Instance& a_inst, RE::TESQuest* a_thread, const Script::CallbackPtr& a_callback)
+    {
+        CancelClassicAsk();
+        if (_freeze.frozen)
+            ApplySpeed(a_inst, a_thread, a_callback, _freeze.Resume());
+        if (_mute) {
+            _mute = false;
+            a_inst.SetThreadProperty<bool>("PultMuteSFX", false);
         }
+        std::scoped_lock lock{ _queueLock };  // a pult hotkey queued in the last frame must not fire on a later switch-on
+        _queue.clear();
+    }
+
+    // Dwemer: menu - spec 6a. A pult-style modal over the pult; it needs the mouse, so leaving mouse mode is a No.
+    void ScenePult::RenderClassicAsk(SceneHUD& a_hud)
+    {
+        static constexpr const char* kId = "##slpp_PultClassicAsk";
+        if (!a_hud.IsFocused())
+            CancelClassicAsk();
+        if (_askClassicOpen) {
+            ImGuiMCP::OpenPopup(kId);
+            _askClassicOpen = false;
+        }
+        auto& scale = a_hud.GetScale();
+        const float size = Style::Size();
+        auto px = [&](float a_units) { return scale.Px(a_units) * size; };
+        const auto& pal = Style::Theme();
+        const float rounding = px(Style::roundingPx);
+        auto* io = ImGuiMCP::GetIO();
+
+        Style::Push(rounding, px(Style::plateRoundingPx), true);
+        ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_PopupBg, pal.plate);  // a popup draws PopupBg, not WindowBg
+        ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_PopupRounding, px(Style::plateRoundingPx));
+        ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_PopupBorderSize, 1.0f);
+        ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowPadding, ImGuiMCP::ImVec2{ px(14.0f), px(12.0f) });
+        ImGuiMCP::SetNextWindowPos({ io->DisplaySize.x * 0.5f, io->DisplaySize.y * 0.5f }, ImGuiMCP::ImGuiCond_Always, { 0.5f, 0.5f });
+        constexpr auto kFlags = ImGuiMCP::ImGuiWindowFlags_NoTitleBar | ImGuiMCP::ImGuiWindowFlags_NoResize |
+                                ImGuiMCP::ImGuiWindowFlags_NoMove | ImGuiMCP::ImGuiWindowFlags_NoSavedSettings |
+                                ImGuiMCP::ImGuiWindowFlags_AlwaysAutoResize;
+        if (ImGuiMCP::BeginPopupModal(kId, nullptr, kFlags)) {
+            bool close = !_askClassic;  // dropped (mouse mode left, pult hidden or switched): close as No
+            if (!close) {
+                UI::SetWindowFontSize(scale.TextPx(UI::Theme::FontSize.body) * size);
+                ImGuiMCP::PushTextWrapPos(ImGuiMCP::GetCursorPosX() + px(340.0f));
+                ImGuiMCP::TextUnformatted(
+                    "Turn off the scene pult and use the classic SexLab P+ scene interface? You can turn it back on "
+                    "in SKSE Menu > SexLab P++ > Dwemer Patches.");
+                ImGuiMCP::PopTextWrapPos();
+                ImGuiMCP::Dummy({ 0.0f, px(6.0f) });
+                const float btnH = ImGuiMCP::GetFontSize() + px(10.0f);
+                const float btnW = px(110.0f);
+                if (Button("##pult_classic_yes", { nullptr, nullptr, "Yes" }, btnW, btnH, pal.danger, px(4.0f), rounding)) {
+                    close = true;
+                    SKSE::GetTaskInterface()->AddTask([]() { Menu::PultSwitch::Apply(false); });
+                }
+                ImGuiMCP::SameLine();
+                if (Button("##pult_classic_no", { nullptr, nullptr, "No" }, btnW, btnH, pal.primary, px(4.0f), rounding) ||
+                    ImGuiMCP::IsKeyPressed(ImGuiMCP::ImGuiKey_Escape, false))
+                    close = true;
+            }
+            if (close) {
+                CancelClassicAsk();
+                ImGuiMCP::CloseCurrentPopup();
+            }
+            ImGuiMCP::EndPopup();
+        }
+        ImGuiMCP::PopStyleVar(3);
+        ImGuiMCP::PopStyleColor(1);
+        Style::Pop();
+    }
+
+    void ScenePult::RenderFull(SceneHUD& a_hud)
+    {
+        auto* inst = a_hud.GetThreadInstance();
+        if (!inst)
+            return;
 
         auto& scale = a_hud.GetScale();
         const float size = Style::Size();
@@ -386,6 +421,7 @@ namespace Thread::Interface::Pult
         Row header;
         header.push_back(text(SceneName(inst), pal.gold, true, px(150.0f)));
         header.push_back(text(hint, pal.muted, false));
+        header.push_back(button("##pult_classic", { Glyph::windowRestore }, pal.normal, kClassicTip, [this] { AskClassic(); }));  // Dwemer: menu
         header.push_back(button("##pult_collapse", { Glyph::chevronDown }, pal.normal, "Collapse the pult", [] { Settings::bPultCollapsed = true; }));
 
         // ---- stage ----
@@ -615,8 +651,11 @@ namespace Thread::Interface::Pult
         const float infoW = ImGuiMCP::CalcTextSize(info).x;
         const Face expand{ Glyph::chevronUp, nullptr, "Expand" };
         const float expandW = ButtonWidth(expand, px(8.0f), px(4.0f), btnH);
+        const Face classic{ Glyph::windowRestore };  // Dwemer: menu
+        const float classicW = ButtonWidth(classic, px(8.0f), px(4.0f), btnH);
+        const float btnGap = px(5.0f);
 
-        const float inner = nameW + gap + infoW + gap + expandW;
+        const float inner = nameW + gap + infoW + gap + classicW + btnGap + expandW;
         const float width = inner + pad * 2.0f + px(4.0f);
         const float height = btnH + pad * 2.0f;
         ImGuiMCP::SetWindowSize({ width, height }, ImGuiMCP::ImGuiCond_Always);
@@ -629,6 +668,10 @@ namespace Thread::Interface::Pult
         x += nameW + gap;
         DrawText(dl, { x, y }, infoW, btnH, pal.muted, info);
         x += infoW + gap;
+        ImGuiMCP::SetCursorScreenPos({ x, y });
+        if (Button("##pult_classic", classic, classicW, btnH, pal.normal, px(4.0f), rounding, kClassicTip))  // Dwemer: menu
+            AskClassic();
+        x += classicW + btnGap;
         ImGuiMCP::SetCursorScreenPos({ x, y });
         if (Button("##pult_expand", expand, expandW, btnH, pal.primary, px(4.0f), rounding, "Show the whole pult"))
             Settings::bPultCollapsed = false;

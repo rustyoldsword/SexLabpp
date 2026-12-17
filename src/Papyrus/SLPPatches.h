@@ -12,12 +12,15 @@ namespace Papyrus::Patches
     // In a scene: another mod's scene controls take this key now (3D CumFX's spray/aim), so SexLab's enjoyment
     // game leaves it alone
     bool KeyTakenByOtherMod(RE::StaticFunctionTag*, int32_t a_key);
+    // Dwemer: menu — the SKSE settings menu registered its pages (the SkyUI MCM hides itself then)
+    bool SkseMenuActive(RE::StaticFunctionTag*);
 
     inline bool Register(VM* a_vm)
     {
         REGISTERFUNC(GetIntegrations, "SLPPatches", true);
         REGISTERFUNC(GetPatchVersion, "SLPPatches", true);
         REGISTERFUNC(KeyTakenByOtherMod, "SLPPatches", true);
+        REGISTERFUNC(SkseMenuActive, "SLPPatches", true);  // Dwemer: menu
         return true;
     }
 }  // namespace Papyrus::Patches

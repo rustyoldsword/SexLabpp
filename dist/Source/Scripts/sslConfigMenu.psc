@@ -40,6 +40,55 @@ Event OnGameReload()
 	ModName = "++ Sexlab 2.19 (DwemerMods)"
 	RegisterForModEvent("SKICP_pageSelected", "OnPageSelected")
 	parent.OnGameReload()
+	SyncMcmWithSkseMenu() ; Dwemer: menu
+EndEvent
+
+; Dwemer: menu - with the SKSE settings menu registered this script stays out of SkyUI's MCM list (the menu is the one
+; settings screen; this script, its quest, Config property and the title getters stay for every mod that uses them).
+; SkyUI's base script calls OnConfigRegister only once per save (right after the first successful registration; later
+; loads return early because it remembers the manager), so the hide also runs from OnGameReload on every load and is
+; idempotent. When the menu is not available any more (DLL or SKSE Menu Framework removed) and we had hidden the MCM,
+; the base script's manager reference is reset so SkyUI's next "config manager ready" event registers the MCM again.
+; MCM Unlocked replaces SKI_ConfigManager: if the quest or the script is not there, nothing is done.
+bool _mcmHiddenBySkseMenu = false
+
+SKI_ConfigManager Function GetMcmManager()
+	return Game.GetFormFromFile(0x802, "SkyUI_SE.esp") as SKI_ConfigManager
+EndFunction
+
+Function SyncMcmWithSkseMenu()
+	If SLPPatches.SkseMenuActive()
+		SKI_ConfigManager Manager = GetMcmManager()
+		If Manager
+			; -2 = the manager is busy and ignored the call: keep the flag, the next OnGameReload (every load) tries again
+			If Manager.UnregisterMod(Self) != -2
+				_mcmHiddenBySkseMenu = true
+				Debug.Trace("SexLab: SKSE menu active - taken off the SkyUI MCM list")
+			EndIf
+		EndIf
+	ElseIf _mcmHiddenBySkseMenu
+		SKI_ConfigManager Manager = GetMcmManager()
+		If Manager
+			; Only our own script is reset (no global SKICP_configManagerReset / ForceReset, which would clear every other
+			; mod's manager reference and could duplicate their entries when the manager is busy). The base script's handlers
+			; are called as functions: forget the manager, then register again exactly as its ready event would.
+			; A busy manager answers -2 to UnregisterMod and RegisterMod alike, and the base script's manager reference is a
+			; private variable, so the busy check is the UnregisterMod probe (we are off the list anyway, so it changes
+			; nothing). Busy: do nothing, the flag stays and the next OnGameReload tries again - no loop.
+			If Manager.UnregisterMod(Self) != -2
+				OnConfigManagerReset("SKICP_configManagerReset", "", 0.0, None)
+				OnConfigManagerReady("SKICP_configManagerReady", "", 0.0, Manager)
+				_mcmHiddenBySkseMenu = false
+				Debug.Trace("SexLab: SKSE menu not available - SkyUI MCM comes back")
+			EndIf
+		EndIf
+	EndIf
+EndFunction
+
+Event OnConfigRegister()
+	If SLPPatches.SkseMenuActive()
+		SyncMcmWithSkseMenu()
+	EndIf
 EndEvent
 
 Event OnConfigInit()
@@ -157,6 +206,73 @@ EndEvent
 Event OnConfigClose()
 	ModEvent.Send(ModEvent.Create("SexLabConfigClose"))
 endEvent
+
+; Dwemer: menu - one entry point for the SKSE settings menu (SexLabUtil.dll, Menu::Actions::Papyrus). It runs the
+; Papyrus the MCM ran for these options; the native menu asks its own Yes/No questions before it calls.
+Function SLPP_MenuAction(string asAction, int aiArg, Form akForm)
+	If (asAction == "MatchMaker")
+		Config.MatchMaker = aiArg as bool
+	ElseIf (asAction == "PlayerSex")
+		ActorLib.TreatAsSex(PlayerRef, aiArg)
+	ElseIf (asAction == "TargetSex")
+		Actor sexTarget = akForm as Actor
+		If (!sexTarget)
+			sexTarget = Config.TargetRef
+		EndIf
+		If (sexTarget)
+			ActorLib.TreatAsSex(sexTarget, aiArg)
+		EndIf
+	ElseIf (asAction == "RegisterKey")
+		; aiArg = old key * 65536 + new key; 0 = none
+		int oldKeyCode = aiArg / 65536
+		int newKeyCode = aiArg % 65536
+		If (oldKeyCode > 0)
+			Config.UnregisterForKey(oldKeyCode)
+		EndIf
+		If (newKeyCode > 0)
+			Config.RegisterForKey(newKeyCode)
+		EndIf
+	ElseIf (asAction == "StopAll")
+		ThreadSlots.StopAll()
+	ElseIf (asAction == "Reinit")
+		SystemAlias.SetupSystem()
+		ModEvent.Send(ModEvent.Create("SexLabReset"))
+		Config.CleanSystemFinish.Show()
+	ElseIf (asAction == "ForceRegisterVoices")
+		ModEvent.Send(ModEvent.Create("SexLabSlotVoices"))
+		ModEvent.Send(ModEvent.Create("SexLabSlotExpressions"))
+	ElseIf (asAction == "RebuildStrapons")
+		Config.LoadStrapons()
+	ElseIf (asAction == "RemoveStrapon")
+		; Dwemer: menu - removes the first entry that is akForm (none = the first empty entry), keeps the list order.
+		; By form, not by index: the list may have changed since the menu drew it.
+		Form[] kept
+		Form[] strapons = Config.Strapons
+		bool removed = false
+		int n = 0
+		While (n < strapons.Length)
+			If (!removed && strapons[n] == akForm)
+				removed = true
+			Else
+				kept = PapyrusUtil.PushForm(kept, strapons[n])
+			EndIf
+			n += 1
+		EndWhile
+		Config.Strapons = kept
+	ElseIf (asAction == "TestExpression")
+		; aiArg = expression index in sslExpressionSlots.GetAllProfileIDs() + 65536 for High + 131072 for an open mouth.
+		; Its Utility.Wait holds it until the paused game runs again, i.e. after the SKSE menu closed.
+		String[] ids = sslExpressionSlots.GetAllProfileIDs()
+		int idx = aiArg % 65536
+		If (idx >= 0 && idx < ids.Length)
+			TestExpressionOn(PlayerRef, ids[idx], (aiArg / 65536) % 2 == 0, (aiArg / 131072) % 2 == 1)
+		EndIf
+	ElseIf (asAction == "ConfigClose")
+		ModEvent.Send(ModEvent.Create("SexLabConfigClose"))
+	Else
+		Log("SLPP_MenuAction: unknown action " + asAction)
+	EndIf
+EndFunction
 
 ; ------------------------------------------------------- ;
 ; --- Config Pages						                        --- ;
@@ -778,7 +894,13 @@ Function TestApply(Actor ActorRef)
 	bool testLow = ShowMessage("$SSL_WarnTestExpressionLowOrHight", true, "$SSL_Low", "$SSL_High")
 	bool testOpenMouth = ShowMessage("$SSL_WarnTestExpressionWithOpenMouth", true, "$Yes", "$No")
 	ShowMessage("$SSL_StartTestExpression{" + _expression[_expressionIdx] + "}", false)
-	sslLog.Log("Testing Expression: " + _expression[_expressionIdx] + ". Low? " + testlow +", OpenMouth? " + testOpenMouth)
+	TestExpressionOn(ActorRef, _expression[_expressionIdx], testLow, testOpenMouth) ; Dwemer: menu - the test moved below
+EndFunction
+
+; Dwemer: menu - the test itself, without the MCM's questions: SkyUI's ShowMessage only works inside the MCM, so the
+; SKSE menu asks Low/High and open mouth itself and calls this through SLPP_MenuAction("TestExpression").
+Function TestExpressionOn(Actor ActorRef, string asExpression, bool testLow, bool testOpenMouth)
+	sslLog.Log("Testing Expression: " + asExpression + ". Low? " + testlow +", OpenMouth? " + testOpenMouth)
 	Utility.Wait(0.1)
 	If (ActorRef == PlayerRef)
 		SexLabUtil.ForceThirdPerson()
@@ -791,7 +913,7 @@ Function TestApply(Actor ActorRef)
 	If (!testLow)
 		str = 100.0
 	EndIf
-	sslBaseExpression.ApplyExpression(_expression[_expressionIdx], ActorRef, str)
+	sslBaseExpression.ApplyExpression(asExpression, ActorRef, str)
 	Utility.Wait(0.1)
 	Debug.Notification("$SSL_AppliedTestExpression")
 	Utility.WaitMenuMode(15.0)

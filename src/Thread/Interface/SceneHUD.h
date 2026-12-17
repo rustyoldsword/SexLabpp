@@ -52,6 +52,13 @@ namespace Thread::Interface
         // The stock SLP+ menu (tabs on the right): in a pult scene only its own key or Settings on the pult open it.
         [[nodiscard]] bool IsPultMenuOpen() const { return _pultMenuOpen; }
         void TogglePultMenu();
+        // Dwemer: menu - bPatchScenePult flipped while a scene runs (Menu::PultSwitch, main thread). Leaves mouse mode,
+        // gives back the game HUD hidden with the hide key, switches the render path of the open HUD (pult <-> stock)
+        // and dispatches sslThreadController.SLPP_SetPultScene so Papyrus re-registers the scene keys. Without a
+        // player thread it only records the value for the thread still linked (the next scene reads the setting).
+        void SetPultEnabledLive(bool a_on);
+        // Called back when SLPP_SetPultScene(a_on) returned: from then on Papyrus leaves the focus/hide keys to us.
+        void OnPultSceneSet(RE::TESQuest* a_quest, bool a_on);
         void CloseAllPanels();
         void SetRenderEnabled(bool a_enabled) { _renderEnabled = a_enabled; }
 
@@ -90,6 +97,7 @@ namespace Thread::Interface
         // Dwemer: pult - focus/hide/free-camera keys; in mouse mode the framework keeps keys from Papyrus
         static bool __stdcall InputCallback(RE::InputEvent* a_event);
         void OnPultKey(std::uint32_t a_code);
+        bool OnClassicMenuKey(std::uint32_t a_code);  // Dwemer: menu - iPultMenu with the stock HUD
         // Hide key in a pult scene: everything goes (incl. Skyrim's HUD, as console "tm") but a small "show" plate.
         void SetPultHidden(bool a_hidden);
         void Render();
@@ -111,11 +119,15 @@ namespace Thread::Interface
         bool _renderEnabled{ true };
 
         // Dwemer: pult - lives with the thread, not with the UI: closing the HUD with / or a scene move keeps it.
-        // _pultEnabled is bPatchScenePult as it was when the thread was first shown (MCM changes apply next scene).
+        // _pultEnabled is bPatchScenePult as it was when the thread was first shown, changed live by SetPultEnabledLive.
         Pult::ScenePult _pult;
         RE::TESQuest* _pultThread{ nullptr };
         Script::ObjectPtr _pultScript{};  // sslThreadController of _pultThread, kept while the UI is hidden with /
         bool _pultEnabled{ false };
+        // Dwemer: menu - the DLL owns the focus/hide keys (Papyrus _bPultScene). Follows _pultEnabled, but on a live
+        // switch-on only once Papyrus has let go (OnPultSceneSet), on a switch-off at once: a key press in between is
+        // dropped, never handled twice.
+        bool _pultKeys{ false };
         bool _pultHidden{ false };
         bool _menusHiddenByUs{ false };  // we turned Skyrim's menus off and must turn them back on
         bool _pultMenuOpen{ false };

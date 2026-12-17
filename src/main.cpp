@@ -1,4 +1,6 @@
+#include "Integration/DBReV.h"  // Dwemer: DBReV
 #include "Integration/OAA.h"
+#include "Menu/MenuShell.h"  // Dwemer: menu
 #include "Papyrus/Papyrus.h"
 #include "Registry/Library.h"
 #include "Registry/Stats.h"
@@ -104,6 +106,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message)
         if (Thread::Interface::SceneHUD::GetSingleton().Register()) {
             Thread::Interface::FurnSelectMenu::GetSingleton().Register();
             Thread::Interface::StageSelectMenu::GetSingleton().Register();
+            Menu::MenuShell::GetSingleton().Register();  // Dwemer: menu
         }
         break;
     case SKSE::MessagingInterface::kDataLoaded:
@@ -123,6 +126,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message)
         }
         Thread::Hooks::Install();
         Thread::Collision::CollisionHandler::Install();
+        Integration::DBReV::Install();  // Dwemer: DBReV - NPC dialogue gate during scenes
         Registry::Library::GetSingleton()->Initialize();
         NativePlayerVoiceSync::GetSingleton()->Register();
         Registry::Statistics::StatisticsData::GetSingleton()->Register();
@@ -142,6 +146,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message)
     case SKSE::MessagingInterface::kPreLoadGame:
         // Dwemer: pult - a load in mouse mode must not leave input captured by a scene UI of the old session
         Thread::Interface::SceneHUD::GetSingleton().ResetForLoad();
+        Menu::MenuShell::GetSingleton().ResetForLoad();  // Dwemer: menu
         break;
     case SKSE::MessagingInterface::kPostLoadGame:
         // EventHandler::GetSingleton()->Register();
@@ -151,6 +156,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message)
         NativePlayerVoiceSync::QueueSync();
         break;
     case SKSE::MessagingInterface::kNewGame:
+        Menu::MenuShell::GetSingleton().ResetForLoad();  // Dwemer: menu
         Registry::Scale::GetSingleton()->CleanupStaleHeels();  // states of the session quit to the menu
         NativePlayerVoiceSync::QueueSync();
         break;

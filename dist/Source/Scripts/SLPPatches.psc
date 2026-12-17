@@ -8,3 +8,5 @@ string[] Function GetIntegrations() global native
 string Function GetPatchVersion() global native
 ; In a scene: another mod's scene controls take this key now (3D CumFX's spray/aim keys), so the enjoyment game skips it
 bool Function KeyTakenByOtherMod(int aiKey) global native
+; Dwemer: menu - true when the SKSE settings menu registered its pages (decided at kPostLoad); the SkyUI MCM hides itself then
+bool Function SkseMenuActive() global native
