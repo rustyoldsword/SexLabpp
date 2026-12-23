@@ -1,4 +1,4 @@
-# SexLab P++ Dwemer's Edition 2.19.12 (for SexLab P+ 2.19.0)
+# SexLab P++ Dwemer's Edition 2.19.13 (for SexLab P+ 2.19.0)
 
 A patch package for **SexLab P+ 2.19.0**. Each patch can be switched off in the SexLab P++ settings menu; with every switch off,
 SexLab P+ runs its own stock code.
@@ -89,10 +89,14 @@ P++ DE switches to real heights by itself:
 - Human scenes are no longer scaled to the animation. Every actor keeps their own height, and OStim Anchor Align lines up
   hips, mouths and hands. With Petite Profiles on, actors below `fPetiteMinScale` are still raised to it.
 - Short adults get ordinary scenes, even without any Petite animation pack.
-- Scenes made for a height difference (Petite, the petite male smf / msmf / smsmf / smff scenes, and scenes whose
-  positions are scaled away from 1.0 by more than 0.05) need an OStim Anchor Align that reads the position heights from
-  P++ (`SexLabRegistry.GetPositionHeights`). OStim Anchor Align 0.10.3 does not: it treats every position as height 1.0
-  and would undo the difference those scenes are animated for, so with it they are not used.
+- Arms: OStim Anchor Align bends the arms so the hands reach a partner of another height. P++ keeps the arms steady while
+  it does, also when a second mod (a hand or hip guard) moves them too. It works with any OStim Anchor Align version and
+  changes none of its files. Switch: `SKSE\Plugins\SexLab.ini`, `[Integrations] bOAASteadyArms = 0`.
+- Scenes tagged Petite play with OStim Anchor Align 0.12.1 or newer: it leaves the heights in them alone
+  (`sSkipHeightTags` in `OStimAnchorAlign.ini`) and P++ sizes the actors, as without OStim Anchor Align.
+- Other scenes made for a height difference (positions scaled away from 1.0 by more than 0.05), and Petite scenes with an
+  older OStim Anchor Align, need one that reads the position heights from P++ (`SexLabRegistry.GetPositionHeights`).
+  Without it those scenes are not used: it would undo the difference they are animated for.
 - The integration follows OStim Anchor Align's own settings at every scene start.
 - Heels: P++ still decides whether the heel lift stays (standing) or goes (kneeling, lying, sitting). The body and leg
   fit on heels is left to OStim Anchor Align, unless its `bHeelAware` is 0.
@@ -129,6 +133,22 @@ Optional: Devious Devices NG (scene filter), OStim Anchor Align (real heights). 
 `NPC R Calf [RClf]` set to 1.0 in `BetterDeformation.json`, which keeps the front of a bent knee round.
 
 ## Changelog
+### 2.19.13
+
+Fixed: heels
+- Taking the heels off (or changing them) in the middle of a stage left the character sunk into the floor until the next stage, and the body could flicker at the start of a stage. P++ now sees the change and solves the fit again at once. The bug was in 2.19.11 and 2.19.12.
+- The scene scale P++ sets is no longer wiped by its own heel check, with or without heels.
+
+Fixed: arms with OStim Anchor Align
+- When the actors have different heights, OStim Anchor Align bends the arms so the hands reach the partner. In some scenes the arms jumped or spun, most of all with a second mod that also moves the arms (hand or hip guards). P++ now keeps the arms steady around OStim Anchor Align: the hands still go where OStim Anchor Align puts them. This works with any OStim Anchor Align version and changes none of its files. Switch: `[Integrations] bOAASteadyArms` in SexLab.ini (on by default).
+- The smooth heel transition no longer makes OStim Anchor Align give up on an actor's body for the rest of the session.
+
+Changed: Petite scenes with OStim Anchor Align
+- Scenes tagged Petite now also play with the stock OStim Anchor Align 0.12.1 or newer: it leaves the heights in them alone (`sSkipHeightTags` in OStimAnchorAlign.ini), so P++ sizes the actors itself, as without OStim Anchor Align. Other scenes made for a height difference still need an OStim Anchor Align that reads the position heights.
+
+For mod authors
+- While the StorageUtil int `SexLab.PlayerControlLock` (form None) is above 0, the player gets no control of her scene: no hotkeys, no stage control, auto advance. For mods that hold the player captive. Nothing changes when no mod sets it.
+
 ### 2.19.12
 
 New: SexLab P++ settings menu (SKSE Menu Framework > SexLab P++)

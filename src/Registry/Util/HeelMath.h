@@ -416,6 +416,19 @@ namespace Registry::HeelMath
         return a_realHeightScene && a_oaaHeelAware;
     }
 
+    // OAA keeps its body offset in the same "NPC" node. When it finds the node rewritten 5 frames in a row it takes
+    // that for a mod at war with it and moves its offset elsewhere for the rest of the session (penetration mods then
+    // read the skeleton without it). A heel blend writes the node for 0.3 s, so next to OAA it writes every second frame.
+    struct BlendGate
+    {
+        bool wrote{ false };
+        bool Write(bool a_sharesNode)
+        {
+            wrote = !(a_sharesNode && wrote);
+            return wrote;
+        }
+    };
+
     // What the heel fit of an actor is built from. The fit is solved again only when one of these changes (shoes
     // swapped, actor rescaled), never because another SKSE plugin (OAA, posers) wrote an offset into the "NPC" node.
     struct HeelInputs
@@ -473,5 +486,46 @@ namespace Registry::HeelMath
 
     private:
         std::uint64_t sum{ 0 };
+    };
+
+    // One read-only pass over an actor's NiOverride keys: is our scale key on the node, and what did other mods put
+    // there. SKEE strings are case-insensitive.
+    class NodeKeyScan
+    {
+    public:
+        NodeKeyScan(std::string_view a_node, std::string_view a_ownKey, std::string_view a_heelKey) :
+          node(a_node), ownKey(a_ownKey), heelKey(a_heelKey) {}
+
+        void Position(const char* a_node, const char* a_key, float a_x, float a_y, float a_z)
+        {
+            if (OnNode(a_node, a_key) && IsForeign(a_key)) digest.Add(a_key, KeyDigest::Position, a_x, a_y, a_z);
+        }
+
+        void Scale(const char* a_node, const char* a_key, float a_scale)
+        {
+            if (!OnNode(a_node, a_key)) return;
+            if (Same(a_key, ownKey)) {
+                hasOwnKey = true;
+            } else if (IsForeign(a_key)) {
+                digest.Add(a_key, KeyDigest::Scale, a_scale);
+            }
+        }
+
+        bool HasOwnKey() const { return hasOwnKey; }
+        std::uint64_t ForeignKeys() const { return digest.Value(); }
+
+    private:
+        static bool Same(std::string_view a_lhs, std::string_view a_rhs)
+        {
+            return std::ranges::equal(a_lhs, a_rhs, [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+        }
+        bool OnNode(const char* a_node, const char* a_key) const { return a_node && a_key && Same(a_node, node); }
+        bool IsForeign(std::string_view a_key) const { return !Same(a_key, ownKey) && !Same(a_key, heelKey); }
+
+        std::string_view node;
+        std::string_view ownKey;
+        std::string_view heelKey;
+        KeyDigest digest;
+        bool hasOwnKey{ false };
     };
 }

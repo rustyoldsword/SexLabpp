@@ -64,6 +64,51 @@ int main()
             HeelInputsChanged(HeelInputs{ 6.0f, true, 1.0f, true, a.Value() }, HeelInputs{ 6.0f, true, 1.0f, true, c.Value() }));
     }
 
+    // Bug #48: RaceMenu's HasNodeTransformScale removes the key it is asked about, so our key is looked up while
+    // visiting. What one visit of the "NPC" keys has to report:
+    {
+        NodeKeyScan ours{ "NPC", "SexLabRegistry", "internal" };
+        ours.Scale("NPC", "SexLabRegistry", 1.0f);
+        ours.Position("NPC", "SexLabRegistry", 0.0f, 0.0f, -6.0f);
+        ours.Position("NPC", "internal", 0.0f, 0.0f, 6.0f);
+        Expect("scan_finds_own_scale_key", ours.HasOwnKey());
+        Expect("scan_own_and_heel_keys_are_not_foreign", ours.ForeignKeys() == 0);
+
+        NodeKeyScan wiped{ "NPC", "SexLabRegistry", "internal" };
+        wiped.Position("NPC", "SexLabRegistry", 0.0f, 0.0f, -6.0f);  // position alone: the scene scale is gone
+        wiped.Scale("NPC L Thigh [LThg]", "SexLabRegistry", 0.97f);  // our leg scale sits on another node
+        Expect("scan_own_scale_key_missing", !wiped.HasOwnKey());
+
+        NodeKeyScan foreign{ "NPC", "SexLabRegistry", "internal" };
+        foreign.Scale("NPC", "BodyScale", 1.1f);
+        foreign.Scale("NPC", nullptr, 1.0f);
+        Expect("scan_foreign_key_counts", !foreign.HasOwnKey() && foreign.ForeignKeys() != 0);
+
+        NodeKeyScan otherCase{ "NPC", "SexLabRegistry", "internal" };
+        otherCase.Scale("npc", "sexlabregistry", 1.0f);  // SKEE strings are case-insensitive
+        Expect("scan_ignores_case", otherCase.HasOwnKey() && otherCase.ForeignKeys() == 0);
+    }
+
+    // OAA gives up the "NPC" node for the session when it finds it rewritten 5 frames in a row, so a heel blend at real
+    // heights writes every second frame only; without OAA every frame, as before
+    {
+        BlendGate gate;
+        int inRow = 0, worst = 0, writes = 0;
+        for (int f = 0; f < 18; ++f) {
+            const bool write = gate.Write(true);
+            inRow = write ? inRow + 1 : 0;
+            worst = std::max(worst, inRow);
+            writes += write;
+        }
+        Expect("blend_shares_the_node", worst == 1 && writes == 9);
+        BlendGate alone;
+        bool every = true;
+        for (int f = 0; f < 18; ++f) every = every && alone.Write(false);
+        Expect("blend_alone_writes_every_frame", every);
+        BlendGate fresh;
+        Expect("blend_starts_at_once", fresh.Write(true));
+    }
+
     // Standing on 7-unit heels, pelvis 70 units up: the usual fit shrinks the body a little; a petite actor raised
     // to the fPetiteMinScale floor (bodyMin 1) keeps her body scale and the legs/joints take the lift
     {

@@ -40,6 +40,7 @@ namespace Thread
 
             RE::BGSRefAlias* alias;
             Registry::ActorFragment data;
+            RE::ActorHandle handle;  // the actor of data, safe to resolve after it is gone
             const Registry::Voice* voice{ nullptr };
             const Registry::Expression* expression{ nullptr };
             std::optional<float> ghostAlpha{ std::nullopt };
@@ -73,6 +74,9 @@ namespace Thread
         // for, a_positions in scene position order; 0 = the actor's own height. Empty when the actors are in no
         // real-height thread (OAA then reads every position as 1.0, as without P++).
         static std::vector<float> GetPositionHeights(const Registry::Scene* a_scene, const std::vector<RE::Actor*>& a_positions);
+        // The people in the playing scenes OAA aligns (Integration::OAAArms); none with bOAASteadyArms = 0. Through handles:
+        // it runs every frame, also between loading a save and Papyrus clearing the threads of the session before
+        static std::vector<RE::NiPointer<RE::Actor>> GetSteadyArmActors();
         static void FinalizeCenterRefSelection(RE::TESQuest* a_linkedQst);
         static void DispatchContinueSetup(RE::TESQuest* a_linkedQst, bool a_result);
         static void UpdateAnimations(float a_delta);
@@ -258,6 +262,9 @@ namespace Thread
         bool HasOnlyHumanActors() const;
         // human-only scene with OStim Anchor Align active: real heights, only scenes animated for equal heights
         bool IsRealHeightScene() const;
+        // Real-height scene, but a_scene was animated for a height difference and OAA (one that does not read our position
+        // heights) leaves the heights in it alone: SexLab sizes the actors itself, by the petite rules, as without OAA
+        bool IsSizedBySexLab(const Registry::Scene* a_scene) const;
         // scenes are checked against actor heights (petite profiles, or real heights with OAA)
         bool UsesHeightRules() const;
         std::vector<std::vector<RE::Actor*>> GetCompatibleAssignments(const Registry::Scene* a_scene) const;

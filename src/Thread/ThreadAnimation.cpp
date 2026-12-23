@@ -742,12 +742,14 @@ namespace Thread
                 Collision::CollisionHandler::AddActor(pending.actor->GetFormID());
                 const auto [pelvisWeight, headWeight] = StandingFocus(activeScene, activeStage);
                 Registry::Scale::GetSingleton()->SetStageFocus(pending.actor, pelvisWeight, headWeight);
+                // heels follow OAA in every scene it runs in; the sizes only where it lines up the heights
                 Registry::Scale::GetSingleton()->SetRealHeights(pending.actor, IsRealHeightScene());
-                const auto petiteFloor = petiteProfilesEnabled && (IsRealHeightScene() || ShouldPreserveActorScale(pending.actor)) ?
+                const bool realHeights = IsRealHeightScene() && !IsSizedBySexLab(activeScene);
+                const auto petiteFloor = petiteProfilesEnabled && (realHeights || ShouldPreserveActorScale(pending.actor)) ?
                                              GetPetiteFloorScale(pending.actor) :
                                              std::nullopt;
                 Registry::Scale::GetSingleton()->SetKeepBodyScale(pending.actor, petiteFloor.has_value());
-                if (IsRealHeightScene()) {
+                if (realHeights) {
                     // OStim Anchor Align aligns the bodies: no scene scaling, only the adult height floor (a Petite
                     // Profiles rule: with that switch off nobody is resized)
                     if (const auto floor = petiteProfilesEnabled ? GetPetiteFloorScale(pending.actor) : std::nullopt) {

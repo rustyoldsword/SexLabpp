@@ -127,38 +127,27 @@ namespace Registry
             return base ? base->GetSex() == RE::SEXES::kFemale : false;
         }
 
-        // Digest of every key on one node except ours and the heel key (SKEE ignores the visitor's return value)
-        class ForeignKeyVisitor : public SKEE::INiTransformInterface::NodeVisitor
+        // Feeds the keys of one node to HeelMath::NodeKeyScan (SKEE ignores the visitor's return value)
+        class NodeKeyVisitor : public SKEE::INiTransformInterface::NodeVisitor
         {
         public:
-            ForeignKeyVisitor(std::string_view a_node, std::string_view a_ownKey) :
-              node(a_node), ownKey(a_ownKey) {}
+            NodeKeyVisitor(std::string_view a_node, std::string_view a_ownKey) :
+              scan(a_node, a_ownKey, heelKey) {}
 
             bool VisitPosition(const char* a_node, const char* a_key, SKEE::INiTransformInterface::Position& a_position) override
             {
-                if (Counts(a_node, a_key)) digest.Add(a_key, HeelMath::KeyDigest::Position, a_position.x, a_position.y, a_position.z);
+                scan.Position(a_node, a_key, a_position.x, a_position.y, a_position.z);
                 return false;
             }
             bool VisitRotation(const char*, const char*, SKEE::INiTransformInterface::Rotation&) override { return false; }
             bool VisitScale(const char* a_node, const char* a_key, float a_scale) override
             {
-                if (Counts(a_node, a_key)) digest.Add(a_key, HeelMath::KeyDigest::Scale, a_scale);
+                scan.Scale(a_node, a_key, a_scale);
                 return false;
             }
             bool VisitScaleMode(const char*, const char*, uint32_t) override { return false; }
 
-            std::uint64_t Value() const { return digest.Value(); }
-
-        private:
-            bool Counts(const char* a_node, const char* a_key) const
-            {
-                return a_node && a_key && _stricmp(a_node, node.data()) == 0 && _stricmp(a_key, ownKey.data()) != 0 &&
-                       _stricmp(a_key, heelKey) != 0;
-            }
-
-            std::string_view node;
-            std::string_view ownKey;
-            HeelMath::KeyDigest digest;
+            HeelMath::NodeKeyScan scan;
         };
 
         // What a heel solve is built from (see HeelMath::HeelInputs)
@@ -174,10 +163,11 @@ namespace Registry
                 inputs.hasHeelKey = true;
                 inputs.heelKeyZ = a_interface->GetNodeTransformPosition(a_actor, false, female, a_node, heelKey).z;
             }
-            inputs.hasOwnKey = a_interface->HasNodeTransformScale(a_actor, false, female, a_node, a_ownKey);
-            ForeignKeyVisitor visitor{ a_node, a_ownKey };
+            // Never ask HasNodeTransformScale: in RaceMenu it is the remove function (see IPluginInterface.h)
+            NodeKeyVisitor visitor{ a_node, a_ownKey };
             a_interface->VisitNodes(a_actor, false, female, visitor);
-            inputs.foreignKeys = visitor.Value();
+            inputs.hasOwnKey = visitor.scan.HasOwnKey();
+            inputs.foreignKeys = visitor.scan.ForeignKeys();
             return inputs;
         }
 
@@ -545,10 +535,8 @@ namespace Registry
     void Scale::SetHeelsOnly(RE::Actor* a_actor)
     {
         assert(a_actor);
-        if (!::Settings::bPatchHeels) {
-            return;
-        }
-        if (!GetModernInterface()) {
+        if (!::Settings::bPatchHeels || !GetModernInterface()) {
+            RemoveScaleStock(a_actor);  // own height: a size an earlier scene of this thread set must go
             return;
         }
         std::scoped_lock lock{ heelLock };
@@ -935,7 +923,10 @@ namespace Registry
             if (a_delta > 0.0f) {
                 const float step = ::Settings::fHeelBlendTime > 0.0f ? a_delta / ::Settings::fHeelBlendTime : 1.0f;
                 state.weight = state.weight < state.targetWeight ? std::min(state.weight + step, state.targetWeight) : std::max(state.weight - step, state.targetWeight);
-                dirty = true;
+                dirty = state.blend.Write(state.realHeights);
+                if (!dirty) {
+                    state.applied = false;  // this step is written with the next frame's
+                }
             }
         } else if (!dirty && state.cooldown <= 0.0f && !state.driftMuted) {
             // Solve again only when what the fit is built from changed (shoes, actor scale). A raw offset another

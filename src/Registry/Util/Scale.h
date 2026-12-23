@@ -113,6 +113,7 @@ namespace Registry
             std::vector<float> thighVerticals{};
             std::vector<float> shinVerticals{};
             bool realHeights{ false };              // SetRealHeights: OAA scene, heel fit is lift only
+            HeelMath::BlendGate blend{};
             bool keepBodyScale{ false };            // SetKeepBodyScale: scene scale is the petite floor
             // Drift re-solves in a row that did not settle (something keeps rewriting what we read): after a few,
             // drift is ignored until the next stage instead of re-solving every 0.5 s for the whole scene

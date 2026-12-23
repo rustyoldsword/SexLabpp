@@ -75,6 +75,29 @@ int main()
     // the SexLabRegistry.pex that wins in MO2 must declare GetPositionHeights, or OAA cannot call it
     Expect("heights_not_read_old_registry_script", !ReadsHeights(Status::Active, true, false, IniFlags{}));
 
+    // Any OAA build since 0.12.1 leaves the heights of scenes with these tags alone, so P++ needs no build of its own
+    {
+        using Tags = std::vector<std::string>;
+        Expect("skip_tags_default", ParseIni("").skipHeightTags == Tags{ "petite" });
+        Expect("skip_tags_list", ParseIni("[SexLab]\nsSkipHeightTags = Petite, smf  MSMF ; comment\n").skipHeightTags == Tags{ "petite", "smf", "msmf" });
+        Expect("skip_tags_hash_comment", ParseIni("[SexLab]\nsSkipHeightTags = petite # mine\n").skipHeightTags == Tags{ "petite" });
+        Expect("skip_tags_empty_means_none", ParseIni("[SexLab]\nsSkipHeightTags =\n").skipHeightTags.empty());
+        Expect("skip_tags_other_section_ignored", ParseIni("[General]\nsSkipHeightTags = x\n").skipHeightTags == Tags{ "petite" });
+        // a tag goes into a SexLab tag filter, where ~ and - have a meaning
+        Expect("skip_tags_only_plain_tags", ParseIni("[SexLab]\nsSkipHeightTags = -petite, ~smf, a b_1\n").skipHeightTags == Tags{ "a", "b_1" });
+
+        const auto has = [](std::string_view a_tag) { return a_tag == "petite"; };
+        const IniFlags stock{};
+        Expect("leaves_heights_since_0_12_1", LeavesHeights(Status::Active, PackVersion(0, 12, 1), stock, has));
+        Expect("leaves_heights_newer", LeavesHeights(Status::Active, PackVersion(0, 14, 0), stock, has) && LeavesHeights(Status::Active, PackVersion(1, 0, 0), stock, has));
+        Expect("older_oaa_corrects_everything", !LeavesHeights(Status::Active, PackVersion(0, 12, 0), stock, has) && !LeavesHeights(Status::Active, PackVersion(0, 10, 3), stock, has));
+        Expect("scene_without_the_tag", !LeavesHeights(Status::Active, PackVersion(0, 13, 12), stock, [](std::string_view) { return false; }));
+        Expect("not_when_inactive", !LeavesHeights(Status::DisabledHere, PackVersion(0, 13, 12), stock, has));
+        IniFlags none{};
+        none.skipHeightTags.clear();
+        Expect("not_when_list_emptied", !LeavesHeights(Status::Active, PackVersion(0, 13, 12), none, has));
+    }
+
     std::printf("%s: %d failure(s)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

@@ -241,7 +241,7 @@ namespace
 namespace Thread
 {
     Instance::Position::Position(RE::BGSRefAlias* alias, RE::Actor* actor, bool submissive, bool dominant) :
-      alias(alias), data(actor, submissive)
+      alias(alias), data(actor, submissive), handle(actor ? actor->GetHandle() : RE::ActorHandle{})
     {
         const auto library = Registry::Library::GetSingleton();
         if (Settings::bPatchPetite) {
@@ -311,8 +311,8 @@ namespace Thread
                 logger::info("Petite adult scene filter: OStim Anchor Align mode (real heights, OAA reads the position heights), actors={}, removed {} scene(s) without a valid role assignment.",
                     SceneProfileName(ClassifySceneProfile()), totalFiltered);
             } else {
-                logger::info("Petite adult scene filter: OStim Anchor Align mode (real heights), profile={}, removed {} scene(s) made for a height difference or without a valid role assignment.",
-                    SceneProfileName(profile), totalFiltered);
+                logger::info("Petite adult scene filter: OStim Anchor Align mode (real heights), actors={}, removed {} scene(s) whose heights OAA would correct or without a valid role assignment.",
+                    SceneProfileName(ClassifySceneProfile()), totalFiltered);
             }
             if (scenes[SceneType::Primary].empty() && scenes[SceneType::Custom].empty()) {
                 logger::warn("OStim Anchor Align mode: no scene fits these actors at their real heights.");
@@ -342,6 +342,38 @@ namespace Thread
     bool Instance::IsRealHeightScene() const
     {
         return oaaRealHeights && HasOnlyHumanActors();
+    }
+
+    bool Instance::IsSizedBySexLab(const Registry::Scene* a_scene) const
+    {
+        return a_scene && petiteProfilesEnabled && !oaaReadsHeights && IsRealHeightScene() && GetSceneProfileMask(a_scene) != 0 &&
+               Integration::OAA::LeavesHeightsAlone([tags = a_scene->tags.AsVector()](std::string_view a_tag) {
+                   // what OAA gets from SexLabRegistry.GetSceneTags; a tag added as an annotation is not in it
+                   return std::ranges::any_of(tags, [&](const auto& tag) { return _stricmp(tag.c_str(), std::string{ a_tag }.c_str()) == 0; });
+               });
+    }
+
+    std::vector<RE::NiPointer<RE::Actor>> Instance::GetSteadyArmActors()
+    {
+        std::vector<RE::NiPointer<RE::Actor>> actors{};
+        if (!Settings::bOAASteadyArms) {
+            return actors;
+        }
+        std::shared_lock lock{ _mInstances };
+        for (auto&& instance : instances) {
+            if (!instance->activeStage || !instance->oaaRealHeights) {
+                continue;
+            }
+            for (const auto& position : instance->positions) {
+                if (!position.data.IsHuman()) {
+                    continue;  // OAA never bends a creature's limbs
+                }
+                if (auto actor = position.handle.get()) {
+                    actors.push_back(std::move(actor));
+                }
+            }
+        }
+        return actors;
     }
 
     bool Instance::UsesHeightRules() const
@@ -394,9 +426,9 @@ namespace Thread
                 for (const auto& p : positions) fragments.push_back(p.data);
                 return a_scene->FindAssignments(fragments);
             }
-            // Scenes made for a height difference (Petite, smf, short roles): only when OAA reads the heights, with
-            // the petite rules, so the short actors take the short roles they are animated for.
-            return oaaReadsHeights ? GetProfileAssignments(a_scene, ClassifySceneProfile(), true) : std::vector<std::vector<RE::Actor*>>{};
+            // Scenes made for a height difference (Petite, smf, short roles): only when OAA reads the heights or leaves
+            // them alone, with the petite rules, so the short actors take the short roles they are animated for.
+            return oaaReadsHeights || IsSizedBySexLab(a_scene) ? GetProfileAssignments(a_scene, ClassifySceneProfile(), true) : std::vector<std::vector<RE::Actor*>>{};
         }
         return GetProfileAssignments(a_scene, GetSceneProfile(), petiteProfilesEnabled);
     }

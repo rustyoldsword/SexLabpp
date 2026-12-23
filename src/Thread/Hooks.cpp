@@ -2,6 +2,7 @@
 
 #include "Thread.h"
 #include "GameForms.h"
+#include "Integration/OAAArms.h"
 #include "PostSceneGuard.h"
 #include "Registry/Util/Scale.h"
 
@@ -28,8 +29,10 @@ namespace Thread::Hooks
                 static REL::Relocation<float*> deltaTime{ REL::VariantID(523660, 410199, 0x30C3A08) };
                 const auto frameDelta = *deltaTime;
                 Instance::UpdateAnimations(frameDelta);
+                Integration::OAAArms::Before(Instance::GetSteadyArmActors());  // OStim Anchor Align runs inside original()
                 original();
                 const bool paused = Util::IsGamePausedOrFrozen();
+                Integration::OAAArms::After(paused ? 0.0f : frameDelta);
                 if (!paused) {
                     Thread::Interaction::NiSurface::Manager::OnFrameUpdate(frameDelta);
                     Registry::Scale::GetSingleton()->Watchdog(frameDelta);

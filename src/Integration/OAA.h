@@ -9,8 +9,10 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Integration::OAA
 {
@@ -21,6 +23,8 @@ namespace Integration::OAA
         bool sexlab{ true };     // [SexLab] bEnabled
         bool heelAware{ true };  // [General] bHeelAware
         bool sceneScale{ true };  // [General] bSceneScale: scenes made for a height difference keep it
+        // [SexLab] sSkipHeightTags: OAA (since 0.12.1) leaves the heights of scenes with one of these tags alone
+        std::vector<std::string> skipHeightTags{ "petite" };
     };
 
     // SKSE message an OAA build sends to SexLabUtil (sender "OStimAnchorAlign") when its SexLab bridge reads
@@ -55,6 +59,24 @@ namespace Integration::OAA
         }
     }
 
+    // The list as OAA reads it: commas or spaces between tags, any case, empty = none. Only plain tags are taken over
+    // (they go into a SexLab tag filter, where ~ and - have a meaning).
+    inline std::vector<std::string> ParseTags(std::string_view a_value)
+    {
+        std::vector<std::string> tags;
+        std::string tag;
+        const auto flush = [&]() {
+            if (!tag.empty() && std::ranges::all_of(tag, [](unsigned char c) { return std::isalnum(c) || c == '_'; })) tags.push_back(tag);
+            tag.clear();
+        };
+        for (const char c : a_value.substr(0, a_value.find_first_of(";#"))) {
+            if (c == ',' || std::isspace(static_cast<unsigned char>(c))) flush();
+            else tag.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        }
+        flush();
+        return tags;
+    }
+
     inline IniFlags ParseIni(std::string_view a_text)
     {
         if (a_text.starts_with("\xEF\xBB\xBF")) a_text.remove_prefix(3);
@@ -80,8 +102,9 @@ namespace Integration::OAA
                 if (detail::IEquals(key, "bEnabled")) flags.enabled = detail::ParseBool(value, true);
                 else if (detail::IEquals(key, "bHeelAware")) flags.heelAware = detail::ParseBool(value, true);
                 else if (detail::IEquals(key, "bSceneScale")) flags.sceneScale = detail::ParseBool(value, true);
-            } else if (detail::IEquals(section, "SexLab") && detail::IEquals(key, "bEnabled")) {
-                flags.sexlab = detail::ParseBool(value, true);
+            } else if (detail::IEquals(section, "SexLab")) {
+                if (detail::IEquals(key, "bEnabled")) flags.sexlab = detail::ParseBool(value, true);
+                else if (detail::IEquals(key, "sSkipHeightTags")) flags.skipHeightTags = ParseTags(value);
             }
         }
         return flags;
@@ -110,6 +133,21 @@ namespace Integration::OAA
         return a_status == Status::Active && a_announced && a_registryDeclares && a_flags.sceneScale;
     }
 
+    // SKSE plugin version, as CommonLib packs it
+    constexpr std::uint32_t PackVersion(std::uint32_t a_major, std::uint32_t a_minor, std::uint32_t a_patch)
+    {
+        return (a_major & 0xFF) << 24 | (a_minor & 0xFF) << 16 | (a_patch & 0xFFF) << 4;
+    }
+
+    // OAA will not touch the heights in a scene (a_hasTag says which tags it carries). A scene animated for a height
+    // difference can then play with any OAA build: SexLab P++ sizes the actors itself, as without OAA.
+    template <class HasTag>
+    bool LeavesHeights(Status a_status, std::uint32_t a_version, const IniFlags& a_flags, HasTag&& a_hasTag)
+    {
+        return a_status == Status::Active && a_version >= PackVersion(0, 12, 1) &&
+               std::ranges::any_of(a_flags.skipHeightTags, [&](const auto& tag) { return a_hasTag(std::string_view{ tag }); });
+    }
+
 #ifndef SLPP_OAA_PURE_ONLY
     // At kDataLoaded and again at every scene start: OAA's in-game menu saves its INI, and OAA re-reads it on every
     // scene change. Logs only when the status changes.
@@ -124,6 +162,8 @@ namespace Integration::OAA
     void CheckRegistryScript();
     // OAA honours scenes made for a height difference (ReadsHeights); false when not Active
     bool ReadsHeights();
+    // OAA leaves the heights in a scene with these tags alone (LeavesHeights above, with what Detect found)
+    bool LeavesHeightsAlone(const std::function<bool(std::string_view)>& a_hasTag);
     // For the log and the MCM Integrations page
     std::string StatusLine();
 #endif

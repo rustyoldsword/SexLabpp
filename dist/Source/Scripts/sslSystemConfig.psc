@@ -766,8 +766,18 @@ bool Function HasThreadControl(SexLabThread akThread)
   return _ActiveControl == akThread
 EndFunction
 
+; Dwemer: a mod that holds the player captive sets StorageUtil int "SexLab.PlayerControlLock" (form None) above 0 for
+; that time. While it is set the player gets no control of a scene she is in: no hotkeys, no stage control, auto advance.
+bool Function PlayerControlLocked()
+  return StorageUtil.GetIntValue(none, "SexLab.PlayerControlLock") > 0
+EndFunction
+
 Function GetThreadControl(sslThreadController TargetThread)
-  If (!TargetThread || _ActiveControl || TargetThread.GetStatus() != TargetThread.STATUS_INSCENE && TargetThread.GetStatus() != TargetThread.STATUS_SETUP)
+  If (TargetThread && TargetThread.HasPlayer && PlayerControlLocked())
+    Log("No control of " + TargetThread + ": the player's controls are locked (SexLab.PlayerControlLock)")
+    return
+  EndIf
+  If (!TargetThread || _ActiveControl ||TargetThread.GetStatus() != TargetThread.STATUS_INSCENE && TargetThread.GetStatus() != TargetThread.STATUS_SETUP)
     Log("Cannot get Control of " + TargetThread + ", another thread is already being controlled or given thread is not animating/none")
     return
   EndIf

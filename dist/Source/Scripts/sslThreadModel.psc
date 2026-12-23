@@ -1022,7 +1022,7 @@ State Animating
 		Log("AnimationStart called " + syncCount + "/" + syncTarget + " times")
 		Log("AnimationStart fully setup, begin animating")
 		If (HasPlayer)
-			If(IsVictim(PlayerRef) && Config.DisablePlayer)
+			If(Config.PlayerControlLocked() || IsVictim(PlayerRef) && Config.DisablePlayer)	; Dwemer: captive player
 				AutoAdvance = true
 			Else
 				AutoAdvance = Config.AutoAdvance
