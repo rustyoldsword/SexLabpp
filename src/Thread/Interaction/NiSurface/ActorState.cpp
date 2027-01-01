@@ -6,6 +6,10 @@ namespace Thread::Interaction::NiSurface
     {
         // Both rings may enclose the centerline; switch away from the previous opening only when the other is clearly better centered.
         constexpr float INSERTED_CENTERING_TOLERANCE{ 0.25f };
+        // Dwemer: a prop does not bend towards the opening like a shaft, so allow this much sideways miss (world units)...
+        constexpr float PROP_SIDE_TOLERANCE{ 1.5f };
+        // ...but it has to point into the opening: one lying along the crotch is held, not inserted
+        constexpr float PROP_MAX_ANGLE{ 60.0f };
 
         RE::NiPoint3 GetShaftTipDirection(const ShaftShape& a_shaft)
         {
@@ -86,6 +90,24 @@ namespace Thread::Interaction::NiSurface
                 result.direction = GetShaftTipDirection(a_shaft);
             }
             return result;
+        }
+
+        // Dwemer: thickness of the shape where it crosses the opening plane; the ends taper to nothing
+        float GetRadiusAtOpening(const ShaftShape& a_shape, const OpeningShape& a_opening)
+        {
+            const auto depth = [&](const RE::NiPoint3& a_point) { return (a_point - a_opening.center).Dot(a_opening.axis); };
+            auto deeper = depth(a_shape.tip);
+            auto deeperRadius = 0.0f;
+            for (auto section = a_shape.sections.rbegin(); section != a_shape.sections.rend(); ++section) {
+                const auto current = depth(section->center);
+                if (current <= 0.0f) {
+                    const auto span = deeper - current;
+                    return span > FLT_EPSILON ? deeperRadius + (section->radius - deeperRadius) * (deeper / span) : section->radius;
+                }
+                deeper = current;
+                deeperRadius = section->radius;
+            }
+            return deeperRadius;
         }
 
         struct ShaftContact
@@ -176,8 +198,29 @@ namespace Thread::Interaction::NiSurface
         return true;
     }
 
+    void ActorState::DriveOpenings(const Frame& a_frame, float a_delta)
+    {
+        // A penis or strap-on in the same opening: PPA is moving the bones
+        const auto taken = [&](Interaction::Action a_action) {
+            return std::ranges::any_of(a_frame.interactions, [&](const Interaction& it) { return it.action == a_action && !it.prop; });
+        };
+        const auto vaginal = Settings::bPropOpening && !taken(Interaction::Action::Vaginal) ? a_frame.vaginalPropRadius : 0.0f;
+        const auto anal = Settings::bPropOpening && !taken(Interaction::Action::Anal) ? a_frame.analPropRadius : 0.0f;
+        if (!openings) {
+            if (vaginal <= 0.0f && anal <= 0.0f) {
+                return;
+            }
+            openings = std::make_unique<OpeningDriver>(actor.get());
+        }
+        const auto hole = [](float a_radius, float a_depth, const std::optional<OpeningShape>& a_opening) {
+            return a_opening ? OpeningDriver::Hole{ a_radius, a_depth, a_opening->radius, a_opening->axis } : OpeningDriver::Hole{ a_radius, a_depth };
+        };
+        openings->Update(hole(vaginal, a_frame.vaginalPropDepth, a_frame.vaginalOpening), hole(anal, a_frame.analPropDepth, a_frame.analOpening), a_delta);
+    }
+
     void ActorState::ResetGeometry(RE::NiAVObject* a_root)
     {
+        openings.reset();
         geometry = {};
         root.reset(a_root);
         if (!root) {
@@ -225,6 +268,9 @@ namespace Thread::Interaction::NiSurface
       analOpening(a_state.geometry.GetAnalOpening())
     {
         a_state.geometry.UpdateShafts();
+        if (Settings::bPropPenetration) {
+            a_state.geometry.UpdateProps();
+        }
     }
 
     bool ActorState::Frame::DetectKissing(const Frame& a_partner)
@@ -411,6 +457,61 @@ namespace Thread::Interaction::NiSurface
             }
         }
         return false;
+    }
+
+    // Dwemer: a dildo from the animation, held by the partner or by the actor herself
+    bool ActorState::Frame::DetectPropCrotch(const Frame& a_partner)
+    {
+        if (!Settings::bPropPenetration || (!vaginalOpening && !analOpening)) {
+            return false;
+        }
+        bool found = false;
+        for (const auto& prop : a_partner.state.geometry.props.GetProps()) {
+            struct Hit
+            {
+                Interaction::Action action{ Interaction::Action::None };
+                OpeningEntry entry;
+                RE::NiPoint3 motion;
+                float radius{ 0.0f };
+                float depth{ 0.0f };
+            } best;
+            const auto test = [&](const ShaftShape& a_shape, const std::optional<OpeningShape>& a_opening, Interaction::Action a_action) {
+                // Only an end that is past the opening plane can be inside
+                if (!a_opening || (a_shape.tip - a_opening->center).Dot(a_opening->axis) <= 0.0f) {
+                    return;
+                }
+                const auto entry = DistanceToOpening(a_shape, *a_opening);
+                if ((!entry.inserted && entry.distance > PROP_SIDE_TOLERANCE) || GeometryMath::GetAngleDegree(a_opening->axis, entry.direction) > PROP_MAX_ANGLE) {
+                    return;
+                }
+                const bool better = best.action == Interaction::Action::None ||
+                                    (entry.inserted != best.entry.inserted ? entry.inserted : entry.centering < best.entry.centering);
+                if (better) {
+                    best = { a_action, entry, a_shape.tip - a_opening->center, GetRadiusAtOpening(a_shape, *a_opening),
+                        (a_shape.tip - a_opening->deep).Dot(a_opening->axis) };
+                }
+            };
+            if (prop.forwardClosed) {
+                test(prop.forward, vaginalOpening, Interaction::Action::Vaginal);
+                test(prop.forward, analOpening, Interaction::Action::Anal);
+            }
+            if (prop.reversedClosed) {
+                test(prop.reversed, vaginalOpening, Interaction::Action::Vaginal);
+                test(prop.reversed, analOpening, Interaction::Action::Anal);
+            }
+            if (best.action != Interaction::Action::None) {
+                interactions.emplace_back(a_partner.state.actor, best.action, best.entry.distance, best.motion, 1.0f, prop.source);
+                interactions.back().prop = true;
+                const bool vaginal = best.action == Interaction::Action::Vaginal;
+                auto& radius = vaginal ? vaginalPropRadius : analPropRadius;
+                if (best.radius > radius) {
+                    radius = best.radius;
+                    (vaginal ? vaginalPropDepth : analPropDepth) = best.depth;
+                }
+                found = true;
+            }
+        }
+        return found;
     }
 
     bool ActorState::Frame::DetectShaftHand(const Frame& a_partner, const Geometry::Shaft& a_shaft)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PropTracker.h"
 #include "Shaft.h"
 #include "SurfaceCache.h"
 
@@ -34,12 +35,14 @@ namespace Thread::Interaction::NiSurface::Geometry
         RE::NiPointer<RE::NiNode> animObjectB;
         RE::NiPointer<RE::NiNode> animObjectLeft;
         RE::NiPointer<RE::NiNode> animObjectRight;
+        PropTracker props;  // Dwemer: dildos etc. on the four nodes above and on other bones
 
         bool IsValid() const { return ownerActor != nullptr; }
         std::optional<OpeningShape> GetMouthOpening();
         std::optional<OpeningShape> GetVaginalOpening();
         std::optional<OpeningShape> GetAnalOpening();
         void UpdateShafts();
+        void UpdateProps();
         std::optional<ShaftSize> GetShaftSize() const;
 
       private:

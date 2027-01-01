@@ -330,6 +330,7 @@ namespace Thread
                 if (instance->linkedQst != a_linkedQst) {
                     continue;
                 }
+                instance->isEnding = true;
                 instance->CancelFixedLengthTimer();
                 instance->ReleaseAnimations();
                 if (!instance->pendingAnimations.empty()) {
@@ -742,8 +743,8 @@ namespace Thread
                 Collision::CollisionHandler::AddActor(pending.actor->GetFormID());
                 const auto [pelvisWeight, headWeight] = StandingFocus(activeScene, activeStage);
                 Registry::Scale::GetSingleton()->SetStageFocus(pending.actor, pelvisWeight, headWeight);
-                // heels follow OAA in every scene it runs in; the sizes only where it lines up the heights
-                Registry::Scale::GetSingleton()->SetRealHeights(pending.actor, IsRealHeightScene());
+                // heels follow OAA in every scene it works in; the sizes only where it lines up the heights
+                Registry::Scale::GetSingleton()->SetRealHeights(pending.actor, IsRealHeightScene() && !IsLeftAloneByOAA(activeScene));
                 const bool realHeights = IsRealHeightScene() && !IsSizedBySexLab(activeScene);
                 const auto petiteFloor = petiteProfilesEnabled && (realHeights || ShouldPreserveActorScale(pending.actor)) ?
                                              GetPetiteFloorScale(pending.actor) :

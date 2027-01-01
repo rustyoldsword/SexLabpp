@@ -710,7 +710,11 @@ Event OnKeyDown(int keyCode)
   ElseIf (keyCode == ToggleFreeCamera)
     SexLabUtil.ToggleFreeCamera()
   ElseIf (keyCode == TargetActor && !_ActiveControl)
-    SetTargetActor(_CrosshairRef, true)
+    Actor akTarget = _CrosshairRef
+    If (!akTarget)
+      akTarget = FindNearestSceneActor()
+    EndIf
+    SetTargetActor(akTarget, true)
   ElseIf (keyCode == ToggleThreadControl)
     ToggleThreadControl()
   EndIf
@@ -724,6 +728,35 @@ Function SetTargetActor(Actor akActor = None, bool abThreadControl = false)
   If (abThreadControl)
     ToggleThreadControl()
   EndIf
+EndFunction
+
+; The scene lock detaches an actor's character controller from the physics world, so the crosshair
+; cannot pick a scene actor. With nothing under the crosshair, the target hotkey takes the closest
+; NPC of a running NPC-only scene instead.
+Actor Function FindNearestSceneActor()
+  Actor PlayerRef = Game.GetPlayer()
+  Actor nearest = None
+  float nearestDist = 1000.0
+  sslThreadController[] threads = ThreadSlots.Threads
+  int i = 0
+  While (i < threads.Length)
+    If (threads[i].GetStatus() == threads[i].STATUS_INSCENE && !threads[i].HasPlayer())
+      Actor[] members = threads[i].GetPositions()
+      int n = 0
+      While (n < members.Length)
+        If (members[n])
+          float dist = PlayerRef.GetDistance(members[n])
+          If (dist < nearestDist)
+            nearestDist = dist
+            nearest = members[n]
+          EndIf
+        EndIf
+        n += 1
+      EndWhile
+    EndIf
+    i += 1
+  EndWhile
+  return nearest
 EndFunction
 
 Function ToggleThreadControl()
@@ -767,15 +800,16 @@ bool Function HasThreadControl(SexLabThread akThread)
 EndFunction
 
 ; Dwemer: a mod that holds the player captive sets StorageUtil int "SexLab.PlayerControlLock" (form None) above 0 for
-; that time. While it is set the player gets no control of a scene she is in: no hotkeys, no stage control, auto advance.
+; that time. While it is set the player only watches a scene she is in (VarUI_ViewOnly): the HUD, the camera and the
+; enjoyment game work, the keys and buttons that steer the scene do not, and the stages advance by themselves.
 bool Function PlayerControlLocked()
   return StorageUtil.GetIntValue(none, "SexLab.PlayerControlLock") > 0
 EndFunction
 
 Function GetThreadControl(sslThreadController TargetThread)
   If (TargetThread && TargetThread.HasPlayer && PlayerControlLocked())
-    Log("No control of " + TargetThread + ": the player's controls are locked (SexLab.PlayerControlLock)")
-    return
+    Log("View only for " + TargetThread + ": the player's controls are locked (SexLab.PlayerControlLock)")
+    TargetThread.VarUI_ViewOnly = true
   EndIf
   If (!TargetThread || _ActiveControl ||TargetThread.GetStatus() != TargetThread.STATUS_INSCENE && TargetThread.GetStatus() != TargetThread.STATUS_SETUP)
     Log("Cannot get Control of " + TargetThread + ", another thread is already being controlled or given thread is not animating/none")

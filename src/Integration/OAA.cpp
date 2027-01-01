@@ -23,6 +23,7 @@ namespace Integration::OAA
         std::string lastLogged{};
         // set once, by OAA's SKSE message after load; read under the lock with the rest
         std::atomic<bool> heightsAnnounced{ false };
+        std::atomic<bool> leaveScenesAnnounced{ false };
         std::atomic<bool> registryDeclaresHeights{ false };
 
         // Packed SKSE plugin version, as CommonLib writes it
@@ -40,6 +41,9 @@ namespace Integration::OAA
 
         std::string HeightScenesLocked()
         {
+            if (Integration::OAA::CanLeaveScenes(status, leaveScenesAnnounced, registryDeclaresHeights)) {
+                return "scenes made for a height difference: on, OAA leaves them alone";
+            }
             if (Integration::OAA::ReadsHeights(status, heightsAnnounced, registryDeclaresHeights, flags)) {
                 return "scenes made for a height difference: on, OAA reads P++ position heights";
             }
@@ -110,6 +114,13 @@ namespace Integration::OAA
         }
     }
 
+    void OnLeaveScenesAnnounced()
+    {
+        if (!leaveScenesAnnounced.exchange(true)) {
+            logger::info("OStim Anchor Align: this build leaves scenes made for a height difference (Petite) alone.");
+        }
+    }
+
     void CheckRegistryScript()
     {
         bool found = false;
@@ -134,6 +145,12 @@ namespace Integration::OAA
     {
         std::scoped_lock l{ lock };
         return Integration::OAA::ReadsHeights(status, heightsAnnounced, registryDeclaresHeights, flags);
+    }
+
+    bool CanLeaveScenes()
+    {
+        std::scoped_lock l{ lock };
+        return Integration::OAA::CanLeaveScenes(status, leaveScenesAnnounced, registryDeclaresHeights);
     }
 
     bool LeavesHeightsAlone(const std::function<bool(std::string_view)>& a_hasTag)

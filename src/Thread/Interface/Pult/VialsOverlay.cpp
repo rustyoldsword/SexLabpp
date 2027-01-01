@@ -1,5 +1,6 @@
 #include "VialsOverlay.h"
 
+#include "Menu/Actions.h"
 #include "Thread/Interface/Pult/PultStyle.h"
 #include "Thread/Interface/SceneHUD.h"
 
@@ -93,8 +94,14 @@ namespace Thread::Interface::Pult
                                 ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing | ImGuiMCP::ImGuiWindowFlags_NoNav |
                                 ImGuiMCP::ImGuiWindowFlags_NoSavedSettings;
         Style::Push(px(Style::roundingPx), px(Style::plateRoundingPx));
-        ImGuiMCP::SetNextWindowPos({ px(14.0f), px(14.0f) }, ImGuiMCP::ImGuiCond_FirstUseEver);
-        ImGuiMCP::SetNextWindowSize({ pad * 2.0f + colW * static_cast<float>(actors.size()), pad * 2.0f + vialH + nameH }, ImGuiMCP::ImGuiCond_Always);
+        const ImGuiMCP::ImVec2 windowSize{ pad * 2.0f + colW * static_cast<float>(actors.size()), pad * 2.0f + vialH + nameH };
+        if (_spot.TakeRestore() && WindowSpot::IsSaved(Settings::fVialsPosX, Settings::fVialsPosY))
+            ImGuiMCP::SetNextWindowPos({ WindowSpot::ToPixels(Settings::fVialsPosX, io->DisplaySize.x, windowSize.x),
+                                           WindowSpot::ToPixels(Settings::fVialsPosY, io->DisplaySize.y, windowSize.y) },
+                ImGuiMCP::ImGuiCond_Always);
+        else
+            ImGuiMCP::SetNextWindowPos({ px(14.0f), px(14.0f) }, ImGuiMCP::ImGuiCond_FirstUseEver);
+        ImGuiMCP::SetNextWindowSize(windowSize, ImGuiMCP::ImGuiCond_Always);
         if (!ImGuiMCP::Begin("##slpp_PultVials", nullptr, kFlags)) {
             ImGuiMCP::End();
             Style::Pop();
@@ -103,6 +110,14 @@ namespace Thread::Interface::Pult
         UI::SetWindowFontSize(scale.TextPx(UI::Theme::FontSize.metadata) * size);
         auto* dl = ImGuiMCP::GetWindowDrawList();
         const ImGuiMCP::ImVec2 origin = ImGuiMCP::GetWindowPos();
+        if (const auto event = _spot.Observe(origin.x, origin.y, ImGuiMCP::IsMouseDown(0)); event != WindowSpot::Event::None) {
+            Settings::fVialsPosX = WindowSpot::ToShare(origin.x, io->DisplaySize.x);
+            Settings::fVialsPosY = WindowSpot::ToShare(origin.y, io->DisplaySize.y);
+            if (event == WindowSpot::Event::Dropped) {
+                Menu::Actions::MarkDirty();
+                Menu::Actions::FlushIfDirty();
+            }
+        }
 
         for (size_t i = 0; i < actors.size(); i++) {
             RE::Actor* actor = actors[i];

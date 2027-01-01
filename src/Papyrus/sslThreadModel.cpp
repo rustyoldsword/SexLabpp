@@ -9,6 +9,7 @@
 #include "Registry/Util/RayCast/ObjectBound.h"
 #include "Thread/Collision/CollisionHandler.h"
 #include "Thread/Interaction/Interaction.h"
+#include "Thread/KissSound.h"
 #include "Thread/Thread.h"
 #include "Thread/Interface/SceneHUD.h"  // Dwemer: pult
 #include "UserData/StripData.h"
@@ -640,6 +641,19 @@ namespace Papyrus::ThreadModel
     {
         GET_INSTANCE(std::vector<bool>(Thread::Interaction::kInterTypeCount, false));
         return Thread::Interaction::GetInteractionFlagsImpl(instance, a_actor, a_partner);
+    }
+
+    int32_t GetSceneSoundImpl(QUESTARGS)
+    {
+        GET_INSTANCE(0);
+        return Thread::Interaction::GetSceneSoundImpl(instance);
+    }
+
+    void PlayKissSoundImpl(QUESTARGS)
+    {
+        GET_INSTANCE();
+        const auto& actors = instance->GetActors();
+        Thread::KissSound::Play(actors.empty() ? nullptr : actors.front());
     }
 
     std::vector<int32_t> GetActiveInterTypesImpl(QUESTARGS, RE::Actor* a_actor, RE::Actor* a_partner)

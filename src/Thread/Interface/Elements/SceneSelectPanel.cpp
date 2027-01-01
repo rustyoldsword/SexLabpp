@@ -82,7 +82,7 @@ namespace Thread::Interface
         const auto* active = inst->GetActiveScene();
         auto* lib = Registry::Library::GetSingleton();
 
-        for (const auto* sc : inst->GetThreadScenes()) {
+        for (const auto* sc : inst->GetBrowsableScenes()) {
             SceneEntry e;
             e.id = sc->id;
             e.name = sc->name;

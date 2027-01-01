@@ -275,7 +275,7 @@ namespace Thread::Interface
     void SceneHUD::TogglePultMenu()
     {
         const auto uiLock = LockUI();
-        if (!IsPultMode() || _pultHidden || !_pultScript)
+        if (!IsPultMode() || _pultHidden || !_pultScript || IsViewOnly())
             return;
         if (_pultMenuOpen) {
             _pultMenuOpen = false;
@@ -462,6 +462,12 @@ namespace Thread::Interface
         return instance && instance->GetThreadProperty<bool>("VarUI_HasPlayer");
     }
 
+    bool SceneHUD::IsViewOnly() const
+    {
+        auto* instance = GetThreadInstance();
+        return instance && instance->GetThreadProperty<bool>("VarUI_ViewOnly");
+    }
+
     const Pult::SceneHistory* SceneHUD::GetPultHistory() const
     {
         return &_pult.History();
@@ -470,7 +476,7 @@ namespace Thread::Interface
     void SceneHUD::OnPultHotkey(int a_action)
     {
         const auto uiLock = LockUI();
-        if (!IsPultMode() || a_action < 0 || a_action > static_cast<int>(Pult::PultAction::Climax))
+        if (!IsPultMode() || IsViewOnly() || a_action < 0 || a_action > static_cast<int>(Pult::PultAction::Climax))
             return;
         _pult.QueueHotkey(static_cast<Pult::PultAction>(a_action));  // Papyrus thread: run on the next frame
     }
@@ -506,6 +512,8 @@ namespace Thread::Interface
     {
         const auto uiLock = LockUI();
         if (!_elements || (!_focused && !IsPultMode()))  // Dwemer: pult - hotkeys open panels in camera mode
+            return;
+        if (IsViewOnly())
             return;
         if (_activePanel == a_panel) {
             CloseAllPanels();

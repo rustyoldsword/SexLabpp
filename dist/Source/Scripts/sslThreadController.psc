@@ -24,7 +24,7 @@ Function EnableHotkeys(bool forced = false)
 	_bFocusPaused = false
 	ToggleVisibilitySceneHUD(1)
 	RegisterHotkeys()
-	If (Config.HasVRIK)
+	If (Config.HasVRIK && !VarUI_ViewOnly)
 		EnableGesturesVR()
 	EndIf
 EndFunction
@@ -82,14 +82,17 @@ Function RegisterHotkeys()
 	GetAdjustPos()
 	; register for hotkeys
 	RegisterForKey(Hotkeys[kToggleSceneHUD])
-	RegisterForKey(Hotkeys[kFocusSceneHUD])
-	RegisterForKey(Hotkeys[kToggleSceneGraph])
-	RegisterForKey(Hotkeys[kAdvanceAnimation])
-	RegisterForKey(Hotkeys[kEndAnimation])
 	If (Config.GameEnabled && HasPlayer)
 		RegisterForKey(Hotkeys[kGameRaiseEnj])
 		RegisterForKey(Hotkeys[kGameHoldback])
 	EndIf
+	If (VarUI_ViewOnly)	; Dwemer: captive player - nothing below, those keys steer the scene
+		return
+	EndIf
+	RegisterForKey(Hotkeys[kFocusSceneHUD])
+	RegisterForKey(Hotkeys[kToggleSceneGraph])
+	RegisterForKey(Hotkeys[kAdvanceAnimation])
+	RegisterForKey(Hotkeys[kEndAnimation])
 	RegisterForKey(Hotkeys[kChangeAnimation])
 	RegisterForKey(Hotkeys[kMoveScene])
 	RegisterForKey(Hotkeys[kChangePartner])
@@ -231,6 +234,9 @@ EndFunction
 Function ToggleFocusSceneHUD(int aiForceState = 0)
 	;[-1:ForceUnfocus, 0:Toggle, 1:ForceFocus]
 	If (!_bOpenedSceneHUD)
+		return
+	EndIf
+	If (VarUI_ViewOnly && !_bPultScene && aiForceState != -1)	; Dwemer: the stock HUD under the mouse is all scene controls
 		return
 	EndIf
 	If (_bOpenedSceneGraph)

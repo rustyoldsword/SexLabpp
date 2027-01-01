@@ -77,6 +77,7 @@ namespace Thread::Interface::Pult
         RE::ActorHandle _target{};
         std::string _lastSceneId;
         float _lastHeight{ 0.0f };  // window height drawn last frame (bottom anchor)
+        WindowSpot _spot;           // the place the user dragged the pult to
         bool _askClassic{ false };      // Dwemer: menu - the question is wanted on screen
         bool _askClassicOpen{ false };  // OpenPopup still to be called for it
         std::mutex _queueLock;

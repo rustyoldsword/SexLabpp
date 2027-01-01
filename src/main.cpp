@@ -1,5 +1,6 @@
 #include "Integration/DBReV.h"  // Dwemer: DBReV
 #include "Integration/OAA.h"
+#include "Integration/PPASounds.h"
 #include "Menu/MenuShell.h"  // Dwemer: menu
 #include "Papyrus/Papyrus.h"
 #include "Registry/Library.h"
@@ -114,6 +115,7 @@ static void SKSEMessageHandler(SKSE::MessagingInterface::Message* message)
         Settings::Initialize();
         Integration::OAA::CheckRegistryScript();
         Integration::OAA::Detect();
+        Integration::PPASounds::Connect();  // Dwemer: no SexLab sound over the acts PPA voices
         if (!GameForms::LoadData()) {
             logger::critical("Unable to load esp objects");
             const auto err =
@@ -213,6 +215,8 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
     msging->RegisterListener("OStimAnchorAlign", [](SKSE::MessagingInterface::Message* a_msg) {
         if (a_msg && a_msg->type == Integration::OAA::kReadsPositionHeights) {
             Integration::OAA::OnHeightsAnnounced();
+        } else if (a_msg && a_msg->type == Integration::OAA::kLeavesScenesAlone) {
+            Integration::OAA::OnLeaveScenesAnnounced();
         }
     });
 

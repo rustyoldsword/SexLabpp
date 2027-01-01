@@ -1,7 +1,10 @@
 #include "Library.h"
 
 #include "Define/RaceKey.h"
+#include "StraponRoles.h"
 #include "Util/Scale.h"
+
+#include <unordered_set>
 
 namespace Registry
 {
@@ -9,6 +12,7 @@ namespace Registry
     {
         const auto tStart = std::chrono::high_resolution_clock::now();
         ActorFragment::FragmentHash hash;
+        std::vector<ActorFragment::FragmentHash> straponHashes;  // Dwemer: the same women with a strap-on in the male roles
 #ifndef SKYRIMVR
         std::thread _hashbuilder{ [&]() {
 #endif
@@ -22,6 +26,20 @@ namespace Registry
                 fragments.emplace_back(position, submissive);
             }
             hash = ActorFragment::MakeFragmentHash(fragments);
+            if (Settings::bPatchStraponScenes) {
+                std::vector<std::uint32_t> cast;
+                for (const auto& fragment : fragments) {
+                    cast.push_back(static_cast<std::uint32_t>(fragment.GetValue().underlying()));
+                }
+                constexpr StraponRoles::Bits bits{ ActorFragment::Male, ActorFragment::Female, ActorFragment::Human, ActorFragment::Futa };
+                for (const auto& roles : StraponRoles::GetCasts(bits, cast)) {
+                    std::vector<ActorFragment> disguised;
+                    for (const auto value : roles) {
+                        disguised.emplace_back(REX::EnumSet<ActorFragment::Value>(static_cast<ActorFragment::Value>(value)));
+                    }
+                    straponHashes.push_back(ActorFragment::MakeFragmentHash(disguised));
+                }
+            }
 #ifndef SKYRIMVR
         } };
 #endif
@@ -34,12 +52,41 @@ namespace Registry
         _hashbuilder.join();
 
         const std::shared_lock lock{ _mScenes };
-        const auto where = this->scenes.find(hash);
-        if (where == this->scenes.end()) {
+        std::vector<Scene*> rawScenes;
+        if (const auto where = this->scenes.find(hash); where != this->scenes.end()) {
+            rawScenes = where->second;
+        }
+        if (!straponHashes.empty()) {
+            const auto stock = rawScenes.size();
+            std::unordered_set<const Scene*> known{ rawScenes.begin(), rawScenes.end() };
+            for (const auto& straponHash : straponHashes) {
+                const auto where = this->scenes.find(straponHash);
+                if (where == this->scenes.end()) {
+                    continue;
+                }
+                for (auto* scene : where->second) {
+                    const auto hasTag = [&](const char* a_tag) { return scene->tags.HasTag(RE::BSFixedString(a_tag)); };
+                    if (known.contains(scene)) {
+                        continue;
+                    }
+                    known.insert(scene);
+                    std::vector<std::string> events;
+                    for (const auto* stage : scene->GetAllStages()) {
+                        for (const auto& position : stage->positions) {
+                            events.emplace_back(position.event.c_str());
+                        }
+                    }
+                    if (StraponRoles::IsAllowedScene(scene->name, hasTag, events)) {
+                        rawScenes.push_back(scene);
+                    }
+                }
+            }
+            logger::info("Strap-on scenes: {} women, {} scene(s) by sex, {} more with a strap-on in a male role", a_actors.size(), stock, rawScenes.size() - stock);
+        }
+        if (rawScenes.empty()) {
             logger::warn("Invalid query: [{} | {} | {}]; No animations for given actors", a_actors.size(), hash.to_string(), tagstr);
             return {};
         }
-        const auto& rawScenes = where->second;
 
         std::vector<const Scene*> ret{};
         ret.reserve(rawScenes.size());
@@ -47,7 +94,7 @@ namespace Registry
             return a_scene->IsEnabled() && !a_scene->IsPrivate();
         });
         if (ret.empty()) {
-            logger::warn("Invalid query: [{} | {} | {}]; 0/{} animations are enabled", a_actors.size(), hash.to_string(), tagstr, where->second.size());
+            logger::warn("Invalid query: [{} | {} | {}]; 0/{} animations are enabled", a_actors.size(), hash.to_string(), tagstr, rawScenes.size());
             return {};
         }
         const auto removed = std::erase_if(ret, [&](const Scene* a_scene) {

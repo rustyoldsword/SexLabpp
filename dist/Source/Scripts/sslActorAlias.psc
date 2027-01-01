@@ -779,8 +779,16 @@ State Animating
 		If (_LoopVoiceDelay >= _VoiceDelay && !IsSilent)
 			_LoopVoiceDelay = 0.0
 			bool lipsync = !OpenMouth && _Config.UseLipSync && _sex <= 2
-			Sound snd = _Thread.GetAliasSound(Self, GetActorVoice(), strength)
-			sslBaseVoice.PlaySound(_ActorRef, snd, strength, lipsync)
+			; Dwemer: a kiss or an embrace gets the soft moans of the voice, however full the enjoyment bar is
+			int voiceStrength = strength
+			If (voiceStrength > 30)
+				int stageSound = _Thread.GetSceneSoundImpl()
+				If (stageSound == 0 || stageSound == 5)
+					voiceStrength = 30
+				EndIf
+			EndIf
+			Sound snd = _Thread.GetAliasSound(Self, GetActorVoice(), voiceStrength)
+			sslBaseVoice.PlaySound(_ActorRef, snd, voiceStrength, lipsync)
 		EndIf
 		If (_LoopExpressionDelay >= _ExpressionDelay)
 			_LoopExpressionDelay = 0.0
@@ -817,6 +825,14 @@ State Animating
 	Function RefreshExpressionEx(float afStrength)
 		If (_sex > 2)
 			return
+		ElseIf (!_Config.UseExpressions)
+			; Expressions off: the user gave the face to another mod, so the mouth is left alone too.
+			; Switched off mid-scene: close the mouth this alias opened, once.
+			If (_MouthOpenedHere)
+				sslBaseExpression.CloseMouth(_ActorRef)
+				_MouthOpenedHere = false
+			EndIf
+			return
 		ElseIf (sslBaseExpression.IsMouthOpen(_ActorRef))
 			; Only close a mouth this alias opened
 			; so it doesnt interfere with other mods that may have opened the mouth
@@ -832,7 +848,7 @@ State Animating
 			_MouthOpenedHere = false	; shut and not wanted open: nothing of ours is left on the mouth
 		EndIf
 		String expression = GetActorExpression()
-		If (expression && _Config.UseExpressions && _livestatus == LIVESTATUS_ALIVE)
+		If (expression && _livestatus == LIVESTATUS_ALIVE)
 			sslBaseExpression.ApplyExpressionEx(expression, _ActorRef, afStrength, OpenMouth)
 		EndIf
 		If (_Config.DebugMode)

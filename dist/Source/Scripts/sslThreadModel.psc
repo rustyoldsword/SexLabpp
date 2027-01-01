@@ -980,6 +980,7 @@ bool _NativeFixedLengthTimer	; whether the current stage timer is owned by the n
 float _StageTimer			; timer for the current stage
 float _StageDuration		; duration of the current stage
 bool _TimerPaused		; whether timer drain for current stage should be paused
+int _OrgasmWaits		; Dwemer: scenes added to this thread because somebody still had to climax
 float _SFXTimer				; so long until new SFX effect
 float[] _CustomTimers	; Custom set of timers to use for this animation
 float[] Property Timers hidden
@@ -1021,8 +1022,13 @@ State Animating
 		_animationSyncPending = true
 		Log("AnimationStart called " + syncCount + "/" + syncTarget + " times")
 		Log("AnimationStart fully setup, begin animating")
+		_OrgasmWaits = 0
+		VarUI_ViewOnly = HasPlayer && Config.PlayerControlLocked()
 		If (HasPlayer)
-			If(Config.PlayerControlLocked() || IsVictim(PlayerRef) && Config.DisablePlayer)	; Dwemer: captive player
+			If (VarUI_ViewOnly)	; Dwemer: captive player - she keeps the HUD, the camera and her own enjoyment, the scene runs by itself
+				AutoAdvance = true
+				Config.GetThreadControl(self as sslThreadController)
+			ElseIf (IsVictim(PlayerRef) && Config.DisablePlayer)
 				AutoAdvance = true
 			Else
 				AutoAdvance = Config.AutoAdvance
@@ -1134,7 +1140,7 @@ State Animating
 			ResetScene(GetActiveScene())
 		ElseIf (ToStage > Stage)
 			bool abChoiceOffered = false
-			If (HasPlayer && SexLabRegistry.GetNumBranches(GetActiveScene(), GetActiveStage()) > 1)
+			If (HasPlayer && !VarUI_ViewOnly && SexLabRegistry.GetNumBranches(GetActiveScene(), GetActiveStage()) > 1)
 				abChoiceOffered = OpenStageSelectMenuImpl() ; opens Thread::Interface::StageSelectMenu
 			EndIf
 			If (!abChoiceOffered)
@@ -1230,6 +1236,7 @@ State Animating
 		If !ThreadWaitsForOrgasm()
 			GoToStage(_StageHistory.Length + 1)
 		Else
+			_OrgasmWaits += 1
 			string[] NewSceneStage = FindSimilarSceneStage()
 			ResetScene(NewSceneStage[0])
 			int NewStageNum = SexlabRegistry.GetAllStages(NewSceneStage[0]).Find(NewSceneStage[1])
@@ -1256,18 +1263,18 @@ State Animating
 		ElseIf (PultMuteSFX)	; Dwemer: pult - Mute SFX on the pult
 			_SFXTimer = Config.SFXDelay
 		Else
-			bool[] interFlags = GetInteractionFlagsImpl(None, None)
-			bool penetration = interFlags[pVaginal] || interFlags[aVaginal] || interFlags[pAnal] || interFlags[aAnal]
-			bool oral = interFlags[pOral] || interFlags[aOral] || interFlags[pDeepthroat] || interFlags[aDeepthroat]
+			int soundType = GetSceneSoundImpl()	; Dwemer: 0 silent (foreplay), 1 squishing, 2 sucking, 3 both, 4 silent (PPA voices the act), 5 kiss
 			If Config.DebugMode
-				Log("SFX Testing; penetration = " + penetration + " / oral = " + oral)
+				Log("SFX Testing; type = " + soundType)
 			EndIf
-			If (oral && penetration)
+			If (soundType == 3)
 				Config.SexMixedFX.Play(CenterRef)
-			ElseIf (oral)
+			ElseIf (soundType == 2)
 				Config.SuckingFX.Play(CenterRef)
-			Else
+			ElseIf (soundType == 1)
 				Config.SquishingFX.Play(CenterRef)
+			ElseIf (soundType == 5)
+				PlayKissSoundImpl()
 			EndIf
 			_SFXTimer = Utility.RandomFloat(0.9, 1.3) * Config.SFXDelay
 			If (_SFXTimer < 0.8)
@@ -1552,6 +1559,8 @@ bool Function ConsumeFixedLengthTimerExpiration() native
 bool Function IsCollisionRegistered() native
 Function UnregisterCollision() native
 bool[] Function GetInteractionFlagsImpl(Actor akPosition, Actor akPartner) native
+int Function GetSceneSoundImpl() native	; Dwemer: which sound effect the running stage gets
+Function PlayKissSoundImpl() native	; Dwemer: a soft kiss at the first actor
 int[] Function GetActiveInterTypesImpl(Actor akPosition, Actor akPartner) native
 bool Function HasActiveInteractionImpl(Actor akPosition, Actor akPartner, int aiInterType) native
 bool Function HasActiveInteractionAllImpl(Actor akPosition, int[] aiInterTypes) native
@@ -1909,6 +1918,7 @@ float Property VarUI_MenuScaleMult    Auto Hidden
 float Property VarUI_TextScaleMult    Auto Hidden
 bool Property  VarUI_SeparateOrgasm   Auto Hidden
 bool Property  VarUI_HasPlayer        Auto Hidden
+bool Property  VarUI_ViewOnly         Auto Hidden	; Dwemer: captive player - the HUD shows the scene but has no scene controls
 bool Property  VarUI_AdjustStage      Auto Hidden
 bool Property  VarUI_EnjInterText     Auto Hidden
 
@@ -1985,10 +1995,9 @@ Function SetVisibilitySceneGraphImpl(bool abOpen) native
 ; --- ORGASM FX                                       --- ;
 ; ------------------------------------------------------- ;
 
+; Runs even with "Apply Cum Effects" off: that toggle only covers the overlay texture, while mods
+; that track who came where (pregnancy, swallowing, ...) rely on the SexLabApplyCumFX event.
 Function InitCumFX(Actor SourceRef)
-	If (!Config.UseCum)
-		return
-	EndIf
 	int i = 0
 	While (i < _Positions.Length)
 		Actor TargetRef = _Positions[i]
@@ -2033,7 +2042,9 @@ Function ApplyCumFX(Actor SourceRef, Actor TargetRef)
 		aiType = ActorLib.FX_ORAL
 	EndIf
 	If (aiType != -2)
-		ActorLib.AddCumFx(TargetRef, aiType)
+		If (Config.UseCum)
+			ActorLib.AddCumFx(TargetRef, aiType)
+		EndIf
 		Int handle = ModEvent.Create("SexLabApplyCumFX")
 		If (handle)
 			ModEvent.PushForm(handle, TargetRef)
@@ -2246,9 +2257,15 @@ EndFunction
 
 bool Function ThreadWaitsForOrgasm()
 	If Config.InternalEnjoymentEnabled && (GetLegacyStagesCount() - GetLegacyStageNum() == 1)
+		; Dwemer: a player without control of the scene can neither work on her climax nor end the scene. "Player Must
+		; Orgasm" repeated such a scene forever, so it does not wait for her, and for the others two more scenes at most.
+		bool NoControl = HasPlayer && (VarUI_ViewOnly || !Config.HasThreadControl(self))
+		If (NoControl && _OrgasmWaits >= 2)
+			return false
+		EndIf
 		int i = 0
 		While i < _Positions.Length
-			If ActorAlias[i].WaitForOrgasm()
+			If (!NoControl || ActorAlias[i].ActorRef != PlayerRef) && ActorAlias[i].WaitForOrgasm()
 				return true
 			EndIf
 			i += 1

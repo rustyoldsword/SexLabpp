@@ -148,6 +148,7 @@ namespace Thread::Interaction
     void UnregisterCollision(Thread::Instance* instance);
 
     std::vector<bool> GetInteractionFlagsImpl(Thread::Instance* instance, RE::Actor* a_actor, RE::Actor* a_partner);
+    int32_t GetSceneSoundImpl(Thread::Instance* instance);  // Dwemer: SceneSound::Type of the running stage
     std::vector<int32_t> GetActiveInterTypesImpl(Thread::Instance* instance, RE::Actor* a_actor, RE::Actor* a_partner);
 
     bool HasActiveInteractionImpl(Thread::Instance* instance, RE::Actor* a_actor, RE::Actor* a_partner, int32_t interType);

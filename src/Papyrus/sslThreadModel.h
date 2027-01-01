@@ -81,6 +81,8 @@ namespace Papyrus::ThreadModel
     bool IsCollisionRegistered(QUESTARGS);
     void UnregisterCollision(QUESTARGS);
     std::vector<bool> GetInteractionFlagsImpl(QUESTARGS, RE::Actor* a_actor, RE::Actor* a_partner);
+    int32_t GetSceneSoundImpl(QUESTARGS);  // Dwemer: Thread::SceneSound::Type
+    void PlayKissSoundImpl(QUESTARGS);     // Dwemer: Thread::KissSound
     std::vector<int32_t> GetActiveInterTypesImpl(QUESTARGS, RE::Actor* a_actor, RE::Actor* a_partner);
     bool HasActiveInteractionImpl(QUESTARGS, RE::Actor* a_actor, RE::Actor* a_partner, int32_t a_interType);
     bool HasActiveInteractionAllImpl(QUESTARGS, RE::Actor* a_actor, std::vector<int32_t> a_types);
@@ -143,6 +145,8 @@ namespace Papyrus::ThreadModel
         REGISTERFUNC(IsCollisionRegistered, "sslThreadModel", true);
         REGISTERFUNC(UnregisterCollision, "sslThreadModel", true);
         REGISTERFUNC(GetInteractionFlagsImpl, "sslThreadModel", true);
+        REGISTERFUNC(GetSceneSoundImpl, "sslThreadModel", true);
+        REGISTERFUNC(PlayKissSoundImpl, "sslThreadModel", true);
         REGISTERFUNC(GetActiveInterTypesImpl, "sslThreadModel", true);
         REGISTERFUNC(HasActiveInteractionImpl, "sslThreadModel", true);
         REGISTERFUNC(HasActiveInteractionAllImpl, "sslThreadModel", true);

@@ -43,6 +43,9 @@ namespace Thread::Interface
         void OpenPanel(PanelId a_panel);
         // Dwemer: pult - always-on pult for player scenes (bPatchScenePult); hotkey actions from Papyrus
         [[nodiscard]] bool IsPultMode() const;
+        // Dwemer: the player is held captive (StorageUtil "SexLab.PlayerControlLock"): the HUD shows the scene, the
+        // camera button works, nothing on it steers the scene. Set by sslThreadModel for the whole scene.
+        [[nodiscard]] bool IsViewOnly() const;
         void OnPultHotkey(int a_action);
         [[nodiscard]] const Pult::SceneHistory* GetPultHistory() const;
         // The pult's Keep heels lock, for every Undress of this scene (pult buttons and the Clothing tab alike)

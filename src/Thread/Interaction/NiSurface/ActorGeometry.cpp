@@ -303,6 +303,13 @@ namespace Thread::Interaction::NiSurface::Geometry
         }
     }
 
+    void ActorGeometry::UpdateProps()
+    {
+        if (ownerActor) {
+            props.Update(ownerActor, { animObjectA.get(), animObjectB.get(), animObjectLeft.get(), animObjectRight.get() });
+        }
+    }
+
     std::optional<ShaftSize> ActorGeometry::GetShaftSize() const
     {
         std::optional<ShaftSize> best;

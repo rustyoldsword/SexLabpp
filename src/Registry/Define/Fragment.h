@@ -48,6 +48,7 @@ namespace Registry
         ~ActorFragment() = default;
 
         _NODISCARD RE::Actor* GetActor() const { return actor; }
+        _NODISCARD REX::EnumSet<Value> GetValue() const { return value; }
         _NODISCARD float GetScale() const { return scale; }
         _NODISCARD float GetPetiteHeight() const { return height; }
         _NODISCARD RaceKey GetRace() const;

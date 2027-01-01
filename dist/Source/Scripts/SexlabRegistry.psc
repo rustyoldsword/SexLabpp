@@ -165,6 +165,7 @@ int Function GetPositionSex(String asID, int n) native global
 int[] Function GetPositionSexA(String asID) native global
 ; The height each position is animated for, akPositions in scene position order (as GetPositions of the thread).
 ; 0 = the actor's own height (a short actor in a short role is played as she is). For OStim Anchor Align.
+; -1 in every position = the scene was made for a height difference (Petite): it must be left alone.
 ; Empty when the actors play no human scene at real heights (OStim Anchor Align mode only).
 float[] Function GetPositionHeights(String asID, Actor[] akPositions) native global
 bool Function GetIsMalePosition(String asID, int n) global

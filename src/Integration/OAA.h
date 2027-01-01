@@ -30,6 +30,8 @@ namespace Integration::OAA
     // SKSE message an OAA build sends to SexLabUtil (sender "OStimAnchorAlign") when its SexLab bridge reads
     // SexLabRegistry.GetPositionHeights. Without it, P++ cannot know OAA would honour scenes made for a height difference.
     inline constexpr std::uint32_t kReadsPositionHeights{ 0x534C4831 };  // 'SLH1'
+    // ... and this one when it also leaves a scene completely alone for the answer Thread::AdultHeight::leaveAlone
+    inline constexpr std::uint32_t kLeavesScenesAlone{ 0x534C4832 };  // 'SLH2'
 
     namespace detail
     {
@@ -133,6 +135,13 @@ namespace Integration::OAA
         return a_status == Status::Active && a_announced && a_registryDeclares && a_flags.sceneScale;
     }
 
+    // OAA does nothing at all in a scene P++ tells it to leave alone: its build announced it, and it can call
+    // GetPositionHeights. Its scene scale option does not matter for that.
+    inline bool CanLeaveScenes(Status a_status, bool a_announced, bool a_registryDeclares)
+    {
+        return a_status == Status::Active && a_announced && a_registryDeclares;
+    }
+
     // SKSE plugin version, as CommonLib packs it
     constexpr std::uint32_t PackVersion(std::uint32_t a_major, std::uint32_t a_minor, std::uint32_t a_patch)
     {
@@ -158,10 +167,14 @@ namespace Integration::OAA
     bool HeelAware();
     // SKSE listener: OAA announced it reads the position heights (kReadsPositionHeights)
     void OnHeightsAnnounced();
+    // SKSE listener: OAA announced it leaves a scene alone when told to (kLeavesScenesAlone)
+    void OnLeaveScenesAnnounced();
     // kDataLoaded: does the loaded SexLabRegistry script declare GetPositionHeights
     void CheckRegistryScript();
     // OAA honours scenes made for a height difference (ReadsHeights); false when not Active
     bool ReadsHeights();
+    // OAA leaves a scene completely alone when P++ says so (CanLeaveScenes); false when not Active
+    bool CanLeaveScenes();
     // OAA leaves the heights in a scene with these tags alone (LeavesHeights above, with what Detect found)
     bool LeavesHeightsAlone(const std::function<bool(std::string_view)>& a_hasTag);
     // For the log and the MCM Integrations page

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ActorGeometry.h"
+#include "OpeningDriver.h"
 #include "Registry/Define/Sex.h"
 #include "Registry/Util/RayCast/ObjectBound.h"
 
@@ -45,6 +46,8 @@ namespace Thread::Interaction::NiSurface
         std::uint8_t motionSource{ 0 };
         // Smoothed non-negative interaction-relative speed.
         float velocity{ 0.0f };
+        // Dwemer: made by a held prop, not by the partner's genitals (see Interaction.cpp IsSilentPropHolder)
+        bool prop{ false };
 
         bool operator==(const Interaction& a_rhs) const { return a_rhs.partner == partner && a_rhs.action == action; }
         bool operator<(const Interaction& a_rhs) const
@@ -73,6 +76,7 @@ namespace Thread::Interaction::NiSurface
             bool DetectShaftCrotch(const Frame& a_partner, const Geometry::Shaft& a_shaft);
             bool DetectShaftHand(const Frame& a_partner, const Geometry::Shaft& a_shaft);
             bool DetectShaftFoot(const Frame& a_partner, const Geometry::Shaft& a_shaft);
+            bool DetectPropCrotch(const Frame& a_partner);
             bool DetectVaginalOral(const Frame& a_partner);
             bool DetectVaginalContact(const Frame& a_partner);
             bool DetectVaginalLimb(const Frame& a_partner);
@@ -89,6 +93,12 @@ namespace Thread::Interaction::NiSurface
             std::optional<OpeningShape> vaginalOpening;
             std::optional<OpeningShape> analOpening;
             std::vector<Interaction> interactions{};
+            // Dwemer: thickest prop inside each opening this frame, 0 = none
+            float vaginalPropRadius{ 0.0f };
+            float analPropRadius{ 0.0f };
+            // ...and how far along the canal its inner end is, from the deep bone; only the change matters
+            float vaginalPropDepth{ 0.0f };
+            float analPropDepth{ 0.0f };
 
             bool operator==(const Frame& a_rhs) const { return state == a_rhs.state; }
         };
@@ -97,6 +107,7 @@ namespace Thread::Interaction::NiSurface
           actor(a_owner), root(a_owner->Get3D()), geometry(a_owner), sex(a_sex) {}
 
         void ResetGeometry(RE::NiAVObject* a_root);
+        void DriveOpenings(const Frame& a_frame, float a_delta);
 
         RE::ActorPtr actor;
         // Retain the root both for identity checks and until cached geometry has been released.
@@ -104,6 +115,7 @@ namespace Thread::Interaction::NiSurface
         Geometry::ActorGeometry geometry;
         stl::enumeration<Registry::Sex> sex;
         std::set<Interaction> interactions{};
+        std::unique_ptr<OpeningDriver> openings;  // Dwemer: created by the first prop
         std::map<std::tuple<RE::FormID, Interaction::Action, std::uint8_t>, MotionState> motionStates{};
 
         bool operator==(const ActorState& a_rhs) const { return actor == a_rhs.actor; }

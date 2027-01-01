@@ -1,6 +1,8 @@
 #include "Interaction.h"
 
+#include "Integration/PPASounds.h"
 #include "Registry/Define/Animation.h"
+#include "Thread/SceneSound.h"
 #include "Thread/Thread.h"
 
 using namespace Thread::Interaction::NiSurface;
@@ -19,6 +21,14 @@ namespace Thread::Interaction
     }
 
     // ============ NiSurface Interaction ============ //
+
+    // Dwemer: a held dildo penetrates, its holder does not. Listing a man or a futa as the penetrating one would make P++
+    // draw his cum inside her at his orgasm (ApplyCumFX) and let pregnancy mods count it, so only a woman holding the prop
+    // for someone else gets the active role; she cannot ejaculate.
+    static bool IsSilentPropHolder(const NiSurface::Interaction& a_type, const RE::Actor* a_receiver)
+    {
+        return a_type.prop && (a_type.partner.get() == a_receiver || Registry::GetSex(a_type.partner.get()) != Registry::Sex::Female);
+    }
 
     static std::vector<int32_t> GetCollisionActionsNiSurface(Interaction::NiSurface::Scene* ni, RE::Actor* a_actor, RE::Actor* a_partner)
     {
@@ -42,7 +52,7 @@ namespace Thread::Interaction
             // Restrict to a_partner's position if one was given, otherwise check every position.
             if (!a_partner || pos.actor->formID == idxB) {
                 for (const auto& type : pos.interactions) {
-                    if (!type.partner || type.partner->formID != idxA)
+                    if (!type.partner || type.partner->formID != idxA || IsSilentPropHolder(type, pos.actor.get()))
                         continue;
                     const auto ct = static_cast<int32_t>(type.action);
                     if (ct <= 0 || ct >= kCTypeCount)
@@ -73,6 +83,8 @@ namespace Thread::Interaction
                     continue;
                 if (actorB && (!type.partner || type.partner->formID != actorB->formID))
                     continue;
+                if (entry.swapped && IsSilentPropHolder(type, pos.actor.get()))
+                    continue;
                 found = true;
                 return true;
             }
@@ -98,7 +110,7 @@ namespace Thread::Interaction
             } else {
                 for (const auto& type : pos.interactions)
                     if (static_cast<int32_t>(type.action) == ct && type.partner &&
-                        type.partner->formID == a_actor->formID)
+                        type.partner->formID == a_actor->formID && !IsSilentPropHolder(type, pos.actor.get()))
                         result.push_back(pos.actor.get());
             }
             return false;
@@ -123,6 +135,8 @@ namespace Thread::Interaction
                 if (static_cast<int32_t>(type.action) != ct)
                     continue;
                 if (actorB && (!type.partner || type.partner->formID != actorB->formID))
+                    continue;
+                if (entry.swapped && IsSilentPropHolder(type, pos.actor.get()))
                     continue;
                 ret = std::max(ret, type.velocity);
                 if (exactPair)
@@ -217,12 +231,59 @@ namespace Thread::Interaction
             return f;
         };
         std::vector<bool> interFlags(kInterTypeCount, false);
+        if (!a_actor) {
+            // Dwemer: no actor means everyone in the scene. Comparing against FormID 0 found nothing in any scene.
+            for (auto* actor : instance->GetActors()) {
+                if (!actor)
+                    continue;
+                const auto flags = GetInteractionFlagsImpl(instance, actor, a_partner);
+                for (int32_t i = 0; i < kInterTypeCount; ++i)
+                    if (flags[i])
+                        interFlags[i] = true;
+            }
+            return interFlags;
+        }
         if (auto ni = instance->GetInstanceNiSurface()) {
             interFlags = toFlags(GetCollisionActionsNiSurface(ni.get(), a_actor, a_partner));
         } else if (CanUseTagsFallback(instance)) {
             interFlags = GetInteractionPosTags(instance, a_actor, a_partner);
         }
         return interFlags;
+    }
+
+    int32_t GetSceneSoundImpl(Thread::Instance* instance)
+    {
+        const auto flags = GetInteractionFlagsImpl(instance, nullptr, nullptr);
+        const SceneSound::Acts detected{
+            .body = flags[pVaginal] || flags[aVaginal] || flags[pAnal] || flags[aAnal],
+            .oral = flags[pOral] || flags[aOral] || flags[pDeepthroat] || flags[aDeepthroat],
+        };
+        SceneSound::Acts tagged{ .body = true };  // a scene without any tags keeps the sound it always had
+        bool rough = false;
+        bool kissing = flags[bKissing];
+        const auto* scene = instance->GetActiveScene();
+        const auto* stage = instance->GetActiveStage();
+        const auto* tags = stage && !stage->tags.IsEmpty() ? &stage->tags : scene ? &scene->tags : nullptr;
+        if (tags && !tags->IsEmpty()) {
+            const auto hasTag = [&](std::string_view a_tag) { return tags->HasTag(RE::BSFixedString{ a_tag }); };
+            tagged = SceneSound::GetTaggedActs(hasTag);
+            rough = SceneSound::IsRough(hasTag);
+            kissing = kissing || hasTag("Kissing");
+        }
+        const auto voiced = Settings::bMuteUnderPPA ? Integration::PPASounds::GetVoiced(instance->GetActors()) : SceneSound::Acts{};
+        const auto type = SceneSound::Pick(detected, tagged, voiced, rough, kissing);
+        {
+            static std::mutex lock;
+            static std::unordered_map<RE::FormID, std::string> last;
+            auto state = std::format("body/oral: detected {:d}/{:d}, tagged {:d}/{:d}, voiced by PPA {:d}/{:d} -> {}", detected.body, detected.oral,
+                tagged.body, tagged.oral, voiced.body, voiced.oral, magic_enum::enum_name(type));
+            std::scoped_lock guard{ lock };
+            if (auto& previous = last[instance->GetThreadID()]; previous != state) {
+                logger::info("Scene sound, thread {:X}: {}", instance->GetThreadID(), state);
+                previous = std::move(state);
+            }
+        }
+        return static_cast<int32_t>(type);
     }
 
     std::vector<int32_t> GetActiveInterTypesImpl(Thread::Instance* instance, RE::Actor* a_actor, RE::Actor* a_partner)

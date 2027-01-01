@@ -1,5 +1,6 @@
 #include "ScenePult.h"
 
+#include "Menu/Actions.h"
 #include "Menu/KeyNames.h"  // Dwemer: menu
 #include "Menu/PultSwitch.h"  // Dwemer: menu
 #include "Registry/Library.h"
@@ -140,6 +141,7 @@ namespace Thread::Interface::Pult
         _mute = false;
         _target = {};
         _lastSceneId.clear();
+        _spot.Reset();
         std::scoped_lock lock{ _queueLock };
         _queue.clear();
     }
@@ -238,12 +240,29 @@ namespace Thread::Interface::Pult
         const float dh = io->DisplaySize.y;
         const ImGuiMCP::ImVec2 pos = ImGuiMCP::GetWindowPos();
         // the bottom edge the user left it at (dragging moves the whole window, so last frame's height tells it)
-        const float bottom = pos.y + (_lastHeight > 0.0f ? _lastHeight : a_height);
-        const float x = std::clamp(pos.x, 0.0f, std::max(0.0f, dw - a_width));
+        float left = pos.x;
+        float bottom = pos.y + (_lastHeight > 0.0f ? _lastHeight : a_height);
+        const bool restore = _spot.TakeRestore() && WindowSpot::IsSaved(Settings::fPultPosX, Settings::fPultPosY);
+        if (restore) {
+            left = Settings::fPultPosX * dw;
+            bottom = Settings::fPultPosY * dh;
+        }
+        const auto event = restore ? WindowSpot::Event::None : _spot.Observe(pos.x, pos.y, ImGuiMCP::IsMouseDown(0));
+        const float x = std::clamp(left, 0.0f, std::max(0.0f, dw - a_width));
         const float y = std::clamp(bottom - a_height, 0.0f, std::max(0.0f, dh - a_height));
         if (x != pos.x || y != pos.y)
             ImGuiMCP::SetWindowPos({ x, y }, ImGuiMCP::ImGuiCond_Always);
+        const ImGuiMCP::ImVec2 placed = ImGuiMCP::GetWindowPos();  // ImGui rounds to whole pixels
+        _spot.Settle(placed.x, placed.y);
         _lastHeight = a_height;
+        if (event != WindowSpot::Event::None) {
+            Settings::fPultPosX = WindowSpot::ToShare(placed.x, dw);
+            Settings::fPultPosY = WindowSpot::ToShare(placed.y + a_height, dh);
+        }
+        if (event == WindowSpot::Event::Dropped) {
+            Menu::Actions::MarkDirty();
+            Menu::Actions::FlushIfDirty();
+        }
     }
 
     void ScenePult::Render(SceneHUD& a_hud)
@@ -356,6 +375,7 @@ namespace Thread::Interface::Pult
         auto* io = ImGuiMCP::GetIO();
         const auto& pal = Style::Theme();
         auto& hud = a_hud;
+        const bool viewOnly = a_hud.IsViewOnly();  // captive player: stage, camera and sound; no scene controls
 
         const float pad = px(11.0f);
         const float gap = px(5.0f);
@@ -413,7 +433,7 @@ namespace Thread::Interface::Pult
         {
             const auto focusKey = KeyNameOf(static_cast<std::uint32_t>(Settings::iFocusSceneHUD));
             const char* mouse = a_hud.IsFocused() ? "camera" : "mouse";
-            if (Settings::iPultMenu > 0)
+            if (Settings::iPultMenu > 0 && !viewOnly)
                 std::snprintf(hint, sizeof(hint), "%s %s \xC2\xB7 %s menu", focusKey, mouse, KeyNameOf(static_cast<std::uint32_t>(Settings::iPultMenu)));
             else
                 std::snprintf(hint, sizeof(hint), "%s %s", focusKey, mouse);
@@ -431,9 +451,10 @@ namespace Thread::Interface::Pult
         const int stageCount = stageInfo.second;
         Row stageRow;
         stageRow.push_back(caption("STAGE"));
-        stageRow.push_back(button("##pult_stage_prev", { Glyph::chevronLeft }, pal.normal, "Previous stage", [&] {
-            Script::DispatchMethodCall(hud.GetThreadScript(), "AdvanceStage", hud.GetCallback(), true); }));
-        stageRow.push_back(Cell{ px(10.0f) * std::max(1, stageCount), true, [&, stageIdx, stageCount](ImGuiMCP::ImVec2 a_at, float a_w, float a_h) {
+        if (!viewOnly)
+            stageRow.push_back(button("##pult_stage_prev", { Glyph::chevronLeft }, pal.normal, "Previous stage", [&] {
+                Script::DispatchMethodCall(hud.GetThreadScript(), "AdvanceStage", hud.GetCallback(), true); }));
+        stageRow.push_back(Cell{ px(10.0f) * std::max(1, stageCount), true, [&, stageIdx, stageCount, viewOnly](ImGuiMCP::ImVec2 a_at, float a_w, float a_h) {
             if (stageCount <= 0)
                 return;
             const float segGap = px(3.0f);
@@ -448,13 +469,13 @@ namespace Thread::Interface::Pult
                 const bool hovered = ImGuiMCP::IsItemHovered();
                 const int n = s + 1;
                 ImGuiMCP::ImU32 col = n < stageIdx ? pal.gold : (n == stageIdx ? pal.goldLight : pal.segment);
-                if (hovered && n > stageIdx)
+                if (hovered && n > stageIdx && !viewOnly)
                     col = pal.muted;
                 const float y = cell.y + (a_h - segH) * 0.5f;
                 ImGuiMCP::ImDrawListManager::AddRectFilled(dl, { cell.x, y }, { cell.x + segW, y + segH }, col, segH * 0.5f, 0);
                 if (hovered)
                     ImGuiMCP::SetTooltip("Stage %d of %d", n, stageCount);
-                if (clicked) {
+                if (clicked && !viewOnly) {
                     if (n < stageIdx)
                         Script::DispatchMethodCall(hud.GetThreadScript(), "GoToStage", hud.GetCallback(), static_cast<int32_t>(n));
                     else if (n > stageIdx)
@@ -462,8 +483,9 @@ namespace Thread::Interface::Pult
                 }
             }
         } });
-        stageRow.push_back(button("##pult_stage_next", { Glyph::chevronRight }, pal.normal, "Next stage", [&] {
-            Script::DispatchMethodCall(hud.GetThreadScript(), "AdvanceStage", hud.GetCallback(), false); }));
+        if (!viewOnly)
+            stageRow.push_back(button("##pult_stage_next", { Glyph::chevronRight }, pal.normal, "Next stage", [&] {
+                Script::DispatchMethodCall(hud.GetThreadScript(), "AdvanceStage", hud.GetCallback(), false); }));
         {
             char count[16];
             std::snprintf(count, sizeof(count), "%d/%d", stageIdx, stageCount);
@@ -529,20 +551,23 @@ namespace Thread::Interface::Pult
         actionRow.push_back(button("##pult_mute", { Glyph::mute }, _mute ? pal.on : pal.normal, _mute ? "Sound effects muted" : "Mute sound effects", [&] {
             _mute = !_mute;
             hud.GetThreadInstance()->SetThreadProperty<bool>("PultMuteSFX", _mute); }, true));
-        actionRow.push_back(button("##pult_climax", { Glyph::bolt }, pal.normal, "Climax (selected partner)", [&] { Climax(hud); }, true));
-        actionRow.push_back(button("##pult_align", { Glyph::move }, hud.IsPanelOpen(PanelId::kOffsetAdjust) ? pal.on : pal.normal, "Alignment", [&] {
-            hud.OpenPanel(PanelId::kOffsetAdjust); }, true));
-        actionRow.push_back(button("##pult_swap", { Glyph::swap }, pal.normal, "Swap roles", [&] {
-            Script::DispatchMethodCall(hud.GetThreadScript(), "ChangePositions", hud.GetCallback(), false); }, true));
+        if (!viewOnly) {
+            actionRow.push_back(button("##pult_climax", { Glyph::bolt }, pal.normal, "Climax (selected partner)", [&] { Climax(hud); }, true));
+            actionRow.push_back(button("##pult_align", { Glyph::move }, hud.IsPanelOpen(PanelId::kOffsetAdjust) ? pal.on : pal.normal, "Alignment", [&] {
+                hud.OpenPanel(PanelId::kOffsetAdjust); }, true));
+            actionRow.push_back(button("##pult_swap", { Glyph::swap }, pal.normal, "Swap roles", [&] {
+                Script::DispatchMethodCall(hud.GetThreadScript(), "ChangePositions", hud.GetCallback(), false); }, true));
+        }
         actionRow.push_back(button("##pult_camera", { Glyph::video, nullptr, "Free cam" }, freeCam ? pal.on : pal.normal,
             freeCam ? "Back to the fixed camera" : "Free camera", [&] {
                 Script::DispatchStaticCall("SexLabUtil", "ToggleFreeCamera", hud.GetCallback(), -1); }));
-        actionRow.push_back(button("##pult_end", { Glyph::power, nullptr, "End" }, pal.danger, "End the scene", [&] {
-            Script::DispatchMethodCall(hud.GetThreadScript(), "EndAnimation", hud.GetCallback(), false); }));
+        if (!viewOnly)
+            actionRow.push_back(button("##pult_end", { Glyph::power, nullptr, "End" }, pal.danger, "End the scene", [&] {
+                Script::DispatchMethodCall(hud.GetThreadScript(), "EndAnimation", hud.GetCallback(), false); }));
 
         // ---- outfit ----
         Row outfitRow;
-        if (Settings::bPatchClothing) {
+        if (Settings::bPatchClothing && !viewOnly) {
             outfitRow.push_back(caption("OUTFIT"));
             outfitRow.push_back(button("##pult_undress_m", { Glyph::mars, Glyph::arrowDown }, pal.male, "Undress him", [&] { _clothing.Undress(hud, true); }, true));
             outfitRow.push_back(button("##pult_dress_m", { Glyph::mars, Glyph::arrowUp }, pal.male, "Dress him", [&] { _clothing.Dress(hud, true); }, true));
@@ -571,11 +596,17 @@ namespace Thread::Interface::Pult
             Settings::fPultScale = std::clamp(Settings::fPultScale - 0.05f, 0.5f, 1.5f); }));
         footer.push_back(button("##pult_bigger", { Glyph::plus }, pal.normal, "Bigger pult", [] {
             Settings::fPultScale = std::clamp(Settings::fPultScale + 0.05f, 0.5f, 1.5f); }));
-        footer.push_back(button("##pult_menu", { Glyph::sliders, nullptr, "Settings" }, hud.IsPultMenuOpen() ? pal.on : pal.normal,
-            "SexLab P+ menu", [&] { hud.TogglePultMenu(); }));
+        if (!viewOnly)
+            footer.push_back(button("##pult_menu", { Glyph::sliders, nullptr, "Settings" }, hud.IsPultMenuOpen() ? pal.on : pal.normal,
+                "SexLab P+ menu", [&] { hud.TogglePultMenu(); }));
 
         // ---- size ----
-        std::vector<const Row*> body{ &stageRow, &sceneRow, &speedRow, &actionRow };
+        std::vector<const Row*> body{ &stageRow };
+        if (!viewOnly) {
+            body.push_back(&sceneRow);
+            body.push_back(&speedRow);
+        }
+        body.push_back(&actionRow);
         if (!outfitRow.empty())
             body.push_back(&outfitRow);
         float inner = px(352.0f);

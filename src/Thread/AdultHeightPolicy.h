@@ -213,6 +213,22 @@ namespace Thread::AdultHeight
         return heights;
     }
 
+    // A scene animated for a height difference: a Petite profile tag or a short role. Its bodies already fit at the
+    // heights of the actors, so OAA must not align anything in it (heights, hands, floor, furniture).
+    inline bool IsHeightDifferenceScene(unsigned a_mask, const std::vector<bool>& a_resolvedRoles)
+    {
+        return a_mask != 0 || std::ranges::any_of(a_resolvedRoles, [](bool p) { return p; });
+    }
+
+    // The answer to OAA for such a scene, in every position. Only for a build that announced it knows it: an older
+    // one takes a negative height for nonsense and aligns the scene as if it were animated for equal heights.
+    inline constexpr float leaveAlone{ -1.0f };
+
+    inline std::vector<float> LeaveAloneHeights(size_t a_positions)
+    {
+        return std::vector<float>(a_positions, leaveAlone);
+    }
+
     inline bool MatchesAssignment(const std::vector<bool>& a_actors, const std::vector<bool>& a_roles)
     {
         if (a_actors.empty() || a_actors.size() != a_roles.size()) return false;

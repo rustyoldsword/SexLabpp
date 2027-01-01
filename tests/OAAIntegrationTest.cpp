@@ -75,6 +75,12 @@ int main()
     // the SexLabRegistry.pex that wins in MO2 must declare GetPositionHeights, or OAA cannot call it
     Expect("heights_not_read_old_registry_script", !ReadsHeights(Status::Active, true, false, IniFlags{}));
 
+    // Scenes made for a height difference: an OAA build that announced it leaves the whole scene alone when P++ says so
+    Expect("leaves_scene_when_announced", CanLeaveScenes(Status::Active, true, true));
+    Expect("leaves_scene_not_announced", !CanLeaveScenes(Status::Active, false, true));
+    Expect("leaves_scene_old_registry_script", !CanLeaveScenes(Status::Active, true, false));
+    Expect("leaves_scene_inactive", !CanLeaveScenes(Status::SexLabOff, true, true));
+
     // Any OAA build since 0.12.1 leaves the heights of scenes with these tags alone, so P++ needs no build of its own
     {
         using Tags = std::vector<std::string>;

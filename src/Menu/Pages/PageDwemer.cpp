@@ -152,6 +152,13 @@ namespace Menu::Pages
         constexpr const char* kTipDevices =
             "Scenes are chosen by the Devious Devices each actor wears (belt, plug, gag, bra, hobble dress, bound arms), with DD's "
             "own rules, so DD no longer ends or replaces the scene.\nOff: stock scene choice. Applies from the next scene.";
+        constexpr const char* kTipStraponScenes =
+            "A cast of women only is also offered the scenes with a male role; SexLab equips a strap-on for whoever plays it. "
+            "Adult scenes only: Petite packs are never added.\nOff: only scenes made for women. Applies from the next scene.";
+        constexpr const char* kTipStraponChance =
+            "A cast of women only: how often a scene is played with a strap-on, the rest are lesbian scenes. One roll for the "
+            "whole scene; Browse still lists both kinds.\nWhen the mod that starts the scene offers only one kind, that kind "
+            "plays. Applies from the next scene.";
         constexpr const char* kTipEnjoyment =
             "Keeps the fraction of every enjoyment tick, so actors with a small gain (most male roles) no longer get stuck below "
             "orgasm.\nOff: stock enjoyment. Applies at once.";
@@ -221,6 +228,9 @@ namespace Menu::Pages
             W::Toggle("bPatchPetite", "Petite profiles", kTipPetite);
             W::Toggle("bPatchHeels", "Heels compensation", kTipHeels);
             W::Toggle("bPatchDevices", "Devious Devices filter", kTipDevices);
+            W::Toggle("bPatchStraponScenes", "Strap-on scenes", kTipStraponScenes);
+            W::SliderI("iStraponSceneChance", "Strap-on chance", 0, 100, 5, "%d%%", kTipStraponChance,
+                !Actions::Get<bool>("bPatchStraponScenes"));
             W::Toggle("bPatchEnjoyment", "Enjoyment fix", kTipEnjoyment);
             W::Toggle("bPatchClothing", "Clothing tab", kTipClothing);
             W::EndCard();

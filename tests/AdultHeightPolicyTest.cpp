@@ -128,6 +128,17 @@ int main()
         const auto h = AnimatedHeights({ false }, { std::nanf("") }, { false });
         Expect("heights_nonsense_scale_is_unit", h.size() == 1 && h[0] == 1.0f);
     }
+    // Scenes made for a height difference already fit: OAA has no business in them (owner, 2026-12-30)
+    Expect("difference_petite_tag", IsHeightDifferenceScene(MaskOf({ "Petite", "Vaginal" }), { false, true }));
+    Expect("difference_petite_tag_unmarked_roles", IsHeightDifferenceScene(MaskOf({ "Petite" }), { false, false }));
+    Expect("difference_petite_male_tag", IsHeightDifferenceScene(MaskOf({ "smf" }), { true, false }));
+    Expect("difference_short_role_without_tag", IsHeightDifferenceScene(MaskOf({ "Vaginal" }), { true, false }));
+    Expect("difference_ordinary_scene_is_not", !IsHeightDifferenceScene(MaskOf({ "Vaginal" }), { false, false }));
+    {
+        const auto h = LeaveAloneHeights(3);
+        Expect("leave_alone_every_position", h.size() == 3 && std::ranges::all_of(h, [](float v) { return v == leaveAlone; }));
+        Expect("leave_alone_is_no_real_height", leaveAlone < 0.0f && leaveAlone != ownHeight);
+    }
     Expect("heights_count_mismatch_empty", AnimatedHeights({ true, false }, { 1.0f }, { true, false }).empty());
 
     std::printf("%s: %d failure(s)\n", failures ? "FAILED" : "OK", failures);

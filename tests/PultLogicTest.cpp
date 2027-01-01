@@ -158,6 +158,29 @@ namespace
 
     bool Q(std::string_view a_query) { return SceneQuery::Parse(a_query).Matches(kCowgirl); }
 
+    void WindowSpotCases()
+    {
+        using E = WindowSpot::Event;
+        Check(!WindowSpot::IsSaved(-1.0f, -1.0f) && WindowSpot::IsSaved(0.0f, 0.0f), "SpotUnsetByDefaultCornerIsAPlace");
+        // 4K: dragged to 1920,1080, same place after a restart, half of it at 1080p, never off the screen
+        const float share = WindowSpot::ToShare(1920.0f, 3840.0f);
+        Check(WindowSpot::ToPixels(share, 3840.0f, 300.0f) == 1920.0f, "SpotSurvivesRestart");
+        Check(WindowSpot::ToPixels(share, 1920.0f, 300.0f) == 960.0f, "SpotFollowsResolution");
+        Check(WindowSpot::ToPixels(1.0f, 1920.0f, 300.0f) == 1620.0f, "SpotStaysOnScreen");
+
+        WindowSpot s;
+        Check(s.Observe(14, 14, true) == E::None, "SpotFirstFrameIsNotADrag");
+        Check(s.Observe(20, 14, true) == E::Moved, "SpotDragMoves");
+        Check(s.Observe(30, 14, false) == E::Dropped, "SpotLastStepOnReleaseIsKept");
+        Check(s.Observe(30, 14, false) == E::None, "SpotDropFiresOnce");
+        Check(s.Observe(90, 14, false) == E::None, "SpotMoveWithoutMouseIsNotADrag");
+        s.Settle(50, 50);
+        Check(s.Observe(50, 50, true) == E::None, "SpotOwnMoveUnderMouseIsNotADrag");
+        Check(s.TakeRestore() && !s.TakeRestore(), "SpotRestoresOnce");
+        s.Reset();
+        Check(s.TakeRestore(), "SpotRestoresAgainInANewScene");
+    }
+
     void SceneQueryCases()
     {
         Check(Q("") && Q("   "), "EmptyQueryMatchesAll");
@@ -191,6 +214,7 @@ int main()
     FreezeResetsOnNewThread();
     PreviousWalksBackPlayedScenes();
     NextFollowsLibraryOrderAndWraps();
+    WindowSpotCases();
     SceneQueryCases();
     std::printf("%d failures\n", failures);
     return failures;

@@ -140,7 +140,14 @@ MCM_SETTING(iPultSpeedDown, 0)
 MCM_SETTING(iPultClimax, 0)
 MCM_SETTING(iPultMenu, 0x1C)               // Enter: the stock SLP+ menu (tabs on the right); F4 only gives the mouse
 MCM_SETTING(bPultCollapsed, false)         // pult folded into one line, bottom left
+// where the user dragged the pult and the vials: shares of the screen, -1 = not moved yet (default corner)
+MCM_SETTING(fPultPosX, -1.0f)              // left edge
+MCM_SETTING(fPultPosY, -1.0f)              // bottom edge
+MCM_SETTING(fVialsPosX, -1.0f)             // left edge
+MCM_SETTING(fVialsPosY, -1.0f)             // top edge
 MCM_SETTING(bPatchDevices, true)
+MCM_SETTING(bPatchStraponScenes, true)     // women only: also offer scenes with a male role, with a strap-on
+MCM_SETTING(iStraponSceneChance, 15)       // women only: percent of threads that play the strap-on scenes, the rest play the others
 MCM_SETTING(bPatchEnjoyment, true)
 MCM_SETTING(bPatchTNGGender, true)
 MCM_SETTING(bTNGFutaAsMale, true)

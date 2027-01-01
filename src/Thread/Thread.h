@@ -30,7 +30,15 @@ namespace Thread
             Total
         };
 
-        using FurnitureMapping = std::vector<std::pair<RE::TESObjectREFR*, Registry::FurnitureOffset>>;
+        struct FurnitureCandidate
+        {
+            RE::TESObjectREFR* ref{ nullptr };
+            Registry::FurnitureOffset offset{};
+            std::optional<Registry::Coordinate> worldCoordinates{};
+            RE::FormID displayFormId{ 0 };
+        };
+
+        using FurnitureMapping = std::vector<FurnitureCandidate>;
         using SceneMapping = std::array<std::vector<const Registry::Scene*>, SceneType::Total>;
 
       public:
@@ -53,11 +61,13 @@ namespace Thread
               alias(alias) {}
             ~Center() = default;
 
-            void SetReference(RE::TESObjectREFR* a_ref, Registry::FurnitureOffset a_offset);
-            RE::TESObjectREFR* GetRef() { return alias->GetReference(); }
+            void SetReference(RE::TESObjectREFR* a_ref, Registry::FurnitureOffset a_offset, std::optional<Registry::Coordinate> a_worldCoord = std::nullopt);
+            RE::TESObjectREFR* GetRef() const { return alias->GetReference(); }
+            Registry::Coordinate GetBaseCoordinates() const;
 
             RE::BGSRefAlias* alias;
             Registry::FurnitureOffset offset{};
+            std::optional<Registry::Coordinate> worldCoordinates{};
             const Registry::FurnitureDetails* details{ nullptr };
         };
 
@@ -71,7 +81,8 @@ namespace Thread
         static Instance* GetInstance(RE::TESQuest* a_linkedQst);
         static Instance* GetPendingInstance(RE::TESQuest* a_linkedQst);
         // For OStim Anchor Align (SexLabRegistry.GetPositionHeights): the height each position of a_scene is animated
-        // for, a_positions in scene position order; 0 = the actor's own height. Empty when the actors are in no
+        // for, a_positions in scene position order; 0 = the actor's own height, -1 in every position = OAA must leave
+        // the scene alone. Empty when SexLab sizes the scene and OAA goes by its tag, or when the actors are in no
         // real-height thread (OAA then reads every position as 1.0, as without P++).
         static std::vector<float> GetPositionHeights(const Registry::Scene* a_scene, const std::vector<RE::Actor*>& a_positions);
         // The people in the playing scenes OAA aligns (Integration::OAAArms); none with bOAASteadyArms = 0. Through handles:
@@ -90,6 +101,7 @@ namespace Thread
         static void SweepActorsAfterLoad(float a_delta);
 
       public:
+        RE::FormID GetThreadID() const { return linkedQst->GetFormID(); }
         bool HasInstanceNiSurface() const { return GetInstanceNiSurface() != nullptr; }
         std::shared_ptr<Interaction::NiSurface::Scene> GetInstanceNiSurface() const { return Interaction::NiSurface::Manager::Get(linkedQst->GetFormID()); }
         void UnregisterInstanceNiSurface()
@@ -107,6 +119,8 @@ namespace Thread
         const Registry::Stage* GetActiveStage() { return activeStage; }
         std::vector<const Registry::Scene*> GetThreadScenes(SceneType a_type);
         std::vector<const Registry::Scene*> GetThreadScenes();
+        // the thread's scenes and the ones set aside by the strap-on roll, for a choice by hand
+        std::vector<const Registry::Scene*> GetBrowsableScenes();
 
         const std::vector<RE::Actor*>& GetActors();
         Position* GetPosition(RE::Actor* a_actor);
@@ -210,6 +224,8 @@ namespace Thread
         const bool oaaRealHeights;
         // ... and OAA reads the position heights from P++: scenes made for a height difference may play too
         const bool oaaReadsHeights;
+        // ... and OAA leaves a scene completely alone when P++ says so: Petite scenes play as without OAA
+        const bool oaaLeavesScenes;
 
         Center center;
         std::vector<Position> positions;
@@ -217,8 +233,10 @@ namespace Thread
         std::vector<std::vector<RE::Actor*>> assignments{};
         std::vector<std::vector<RE::Actor*>>::iterator activeAssignment{ assignments.end() };
         const Registry::Scene* activeScene{ nullptr };
+        bool activeSceneLeftAlone{ false };  // IsLeftAloneByOAA(activeScene), for the per-frame arm code
         const Registry::Stage* activeStage{ nullptr };
         SceneMapping scenes{};
+        std::vector<const Registry::Scene*> setAsideScenes{};  // women only: the kind (strap-on or lesbian) that lost the roll
         std::vector<PendingAnimation> pendingAnimations{};
         std::vector<PendingRecovery> pendingRecoveries{};
         float playerSheatheElapsed{ 0.0f };
@@ -228,6 +246,7 @@ namespace Thread
         bool playerDialoguePending{ false };
         bool playerSheatheActionSubmitted{ false };
         bool playerSheathePending{ false };
+        bool isEnding{ false };
         float animationPlaybackSpeed{ 1.0f };
         FixedLengthTimer fixedLengthTimer{};
 
@@ -247,6 +266,7 @@ namespace Thread
         void FinalizeInstanceMake();
         void LogSceneProfile(size_t a_heightRemoved) const;
         void FilterScenesByDevices(FurniturePreference a_furniturePreference);
+        void RollStraponScenes();
         SceneProfile GetSceneProfile() const;
         // the actors' height profile, also in OAA mode (GetSceneProfile is Normal there)
         SceneProfile ClassifySceneProfile() const;
@@ -262,8 +282,10 @@ namespace Thread
         bool HasOnlyHumanActors() const;
         // human-only scene with OStim Anchor Align active: real heights, only scenes animated for equal heights
         bool IsRealHeightScene() const;
-        // Real-height scene, but a_scene was animated for a height difference and OAA (one that does not read our position
-        // heights) leaves the heights in it alone: SexLab sizes the actors itself, by the petite rules, as without OAA
+        // a_scene was animated for a height difference and OAA does nothing in it at all (told by GetPositionHeights)
+        bool IsLeftAloneByOAA(const Registry::Scene* a_scene) const;
+        // Real-height scene, but a_scene was animated for a height difference and OAA leaves the scene, or at least the
+        // heights in it, alone: SexLab sizes the actors itself, by the petite rules, as without OAA
         bool IsSizedBySexLab(const Registry::Scene* a_scene) const;
         // scenes are checked against actor heights (petite profiles, or real heights with OAA)
         bool UsesHeightRules() const;
@@ -275,6 +297,8 @@ namespace Thread
         CenterSelection GetSelectionMethod(FurniturePreference furniturePreference);
         void InitializeCenterRefMenu(const FurnitureMapping& a_furnitures, RE::Actor* a_tmpCenter);
         FurnitureMapping GetUniqueFurnituesOfTypeInBound(RE::Actor* a_centerAct, REX::EnumSet<Registry::FurnitureType::Value> a_furnitureTypes);
+        std::vector<const RE::TESObjectREFR*> GetPositionRefs() const;
+        static std::optional<Registry::FurnitureOffset> PickFurnitureOffset(const std::vector<Registry::FurnitureOffset>& a_offsets, const std::function<bool(Registry::FurnitureType)>& a_isCompatible);
         bool GetActiveClips(RE::Actor* a_actor, std::vector<ActiveClip>& a_clips) const;
         bool QueueActorRecoveries(bool a_preparationBarrier);
         void TryStartAnimations();

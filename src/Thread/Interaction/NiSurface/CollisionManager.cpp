@@ -86,6 +86,12 @@ namespace Thread::Interaction::NiSurface
                 if (frame.analOpening) {
                     hud.DebugNodeDrawAddRing(frame.analOpening->center, frame.analOpening->right, frame.analOpening->up, frame.analOpening->radius);
                 }
+                for (const auto& prop : frame.state.geometry.props.GetProps()) {
+                    const auto& sections = prop.forward.sections;
+                    for (std::size_t section = 1; section < sections.size(); ++section) {
+                        hud.DebugNodeDrawAddTaperedCapsule(sections[section - 1].center, sections[section].center, sections[section - 1].radius, sections[section].radius);
+                    }
+                }
                 for (const auto& shaft : frame.state.geometry.shafts) {
                     if (const auto* collisionShape = shaft.GetCollisionShape()) {
                         // Draw the same tapered segment chain consumed by the opening collision test.
@@ -112,6 +118,8 @@ namespace Thread::Interaction::NiSurface
             for (auto& [_, state] : position.motionStates) {
                 state.elapsed += std::max(a_delta, 0.0f);
             }
+
+            position.DriveOpenings(frames[i], a_delta);
 
             const std::set<Interaction> detected{ frames[i].interactions.begin(), frames[i].interactions.end() };
             std::set<Interaction> updated;
@@ -204,6 +212,7 @@ namespace Thread::Interaction::NiSurface
             }
             target.DetectToeSucking(a_source);
             target.DetectAnimObjectFace(a_source);
+            target.DetectPropCrotch(a_source);
         }
     }
 

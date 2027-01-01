@@ -2,6 +2,7 @@
 // Dwemer: pult - "liquid" enjoyment vials, one per scene actor, drawn instead of the bars in pult mode.
 // Slots are made once in Init (game thread); the Papyrus thread only stores into them (atomics), Render reads.
 #include "SKSEMenuFramework.h"
+#include "Thread/Interface/Pult/PultState.h"
 
 #include <atomic>
 #include <memory>
@@ -42,5 +43,6 @@ namespace Thread::Interface::Pult
         float _time{ 0.0f };
         bool _dragged{ false };                     // the press became a drag: no partner selection on release
         ImGuiMCP::ImVec2 _dragMove{ 0.0f, 0.0f };   // drag delta gathered this frame
+        WindowSpot _spot;                           // the place the user dragged the vials to
     };
 }

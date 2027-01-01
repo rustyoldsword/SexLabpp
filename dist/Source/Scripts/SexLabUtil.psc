@@ -145,8 +145,16 @@ Function ToggleFreeCamera(int aiForceState = -1) global
 		return
 	Else
 		If (aiForceState != 0)
+			; Dwemer: at scene start (1) the actor lock may already have forced third person, so it always settles there
+			bool bSettle = aiForceState == 1 || Game.GetCameraState() == 0
 			ForceThirdPerson()
 			If (!bVRMode)
+				If (bSettle)
+					WaitThirdPersonSettled()
+					If (Game.GetCameraState() == 3)
+						return
+					EndIf
+				EndIf
 				MiscUtil.SetFreeCameraSpeed(GetConfig().AutoSUCSM)
 				MiscUtil.ToggleFreeCamera()
 			Else
@@ -170,6 +178,27 @@ Function ForceThirdPerson() global
 			Game.ForceThirdPerson()
 		EndWhile
 	EndIf
+EndFunction
+
+; Dwemer: the free camera must not start before the game has run a few frames in third person. Switched on too early,
+; the player keeps the first person model and animation graph, and the scene ends after 2 seconds with
+; "clip playback could not be verified". Every Wait lasts at least one frame. Gives up after 40 waits (about 2 seconds).
+Function WaitThirdPersonSettled() global
+	int iSettled = 0
+	int iTries = 0
+	While (iSettled < 4 && iTries < 40)
+		Utility.Wait(0.05)
+		int iState = Game.GetCameraState()
+		If (iState == 3)
+			return
+		ElseIf (iState == 0)
+			iSettled = 0
+			Game.ForceThirdPerson()
+		Else
+			iSettled += 1
+		EndIf
+		iTries += 1
+	EndWhile
 EndFunction
 
 Function SetActorMovement(Actor akActor, int aiMovement) global
